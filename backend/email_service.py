@@ -45,15 +45,16 @@ def send_code(to_email: str, code: str) -> bool:
     msg.attach(MIMEText(body, "html", "utf-8"))
 
     context = ssl.create_default_context()
+    timeout = int(os.getenv("SMTP_TIMEOUT", "20"))
     try:
         if port == 465:
             # SSL 直连（QQ邮箱等）
-            with smtplib.SMTP_SSL(host, port, context=context) as server:
+            with smtplib.SMTP_SSL(host, port, timeout=timeout, context=context) as server:
                 server.login(user, password)
                 server.sendmail(user, to_email, msg.as_string())
         else:
             # 587 端口用 STARTTLS（Outlook / Gmail 等）
-            with smtplib.SMTP(host, port) as server:
+            with smtplib.SMTP(host, port, timeout=timeout) as server:
                 server.starttls(context=context)
                 server.login(user, password)
                 server.sendmail(user, to_email, msg.as_string())
