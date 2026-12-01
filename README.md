@@ -50,6 +50,23 @@ detail.html / post.html / js/detail.js / js/post.js    历史遗留页面，首�
    - `SMTP_PASS=SMTP授权码`
 4. 不配置 SMTP 时线上发送验证码会返回「邮件服务尚未配置」，不会把验证码写进日志
 
+### Render 免费实例不能用 QQ SMTP
+
+Render 的免费 Web Service 会封锁出站 SMTP 端口 `25`、`465`、`587`，所以 QQ 邮箱的 `smtp.qq.com:465` 在免费实例上会连接超时，验证码发不出去。要使用 QQ SMTP，需要升级到任意付费实例（付费实例允许 `465`/`587`，仍封锁 `25`）。
+
+如果继续使用 Render 免费实例，可以改用 Brevo 的 HTTPS API（走 443 端口）：
+
+1. 注册 Brevo，验证一个发件邮箱（例如你的私人邮箱；以后可换成官方 QQ 邮箱）
+2. 在 Brevo 生成 API key
+3. 在 Render 设置：
+   - `BREVO_API_KEY=...`
+   - `EMAIL_FROM=已验证的邮箱`
+   - `EMAIL_FROM_NAME=YWIES 论坛`（可选）
+4. 配了 `BREVO_API_KEY` + `EMAIL_FROM` 后，后端会优先走 Brevo HTTP API，不再连接 SMTP；可以保留或删除原来的 `SMTP_*` 变量
+5. 重新部署后，用注册页测试验证码
+
+Brevo 免费额度足够测试；正式发件前请确认发件邮箱已经验证，并检查垃圾箱。
+
 ## 管理后台
 
 - 地址：`https://ywies-forum.onrender.com/admin.html`
