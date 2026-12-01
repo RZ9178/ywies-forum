@@ -816,11 +816,19 @@ function bindPostModal() {
     document.getElementById('pollAddOption').addEventListener('click', function () {
         addPollOption('');
     });
-    document.querySelectorAll('[data-md]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-            insertMarkdown(this.getAttribute('data-md'));
+    const mdToolbar = document.getElementById('mdToolbar');
+    if (mdToolbar) {
+        // 防止点击工具栏时 textarea 失焦、选区被浏览器重置
+        mdToolbar.addEventListener('mousedown', function (e) {
+            if (e.target.closest('[data-md]')) e.preventDefault();
         });
-    });
+        mdToolbar.addEventListener('click', function (e) {
+            const btn = e.target.closest('[data-md]');
+            if (!btn) return;
+            e.preventDefault();
+            insertMarkdown(btn.getAttribute('data-md'));
+        });
+    }
     document.getElementById('mdPreviewBtn').addEventListener('click', toggleMarkdownPreview);
     document.getElementById('postContent').addEventListener('input', scheduleMarkdownPreview);
     document.getElementById('postContent').addEventListener('input', updatePostCounters);
@@ -1217,8 +1225,8 @@ function insertMarkdown(action) {
     const ta = document.getElementById('postContent');
     if (!ta) return;
     setMarkdownEditing();
-    const start = ta.selectionStart || 0;
-    const end = ta.selectionEnd || 0;
+    const start = ta.selectionStart == null ? 0 : ta.selectionStart;
+    const end = ta.selectionEnd == null ? start : ta.selectionEnd;
     const selected = ta.value.slice(start, end);
     let insert = '';
     let cursorStart = 0;
@@ -1253,6 +1261,7 @@ function insertMarkdown(action) {
     const pos = start + (cursorStart || insert.length);
     ta.focus();
     ta.setSelectionRange(pos, start + (cursorEnd || insert.length));
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
     scheduleMarkdownPreview();
 }
 
