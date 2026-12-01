@@ -1340,7 +1340,14 @@ function applyRichColor(color) {
     const editor = document.getElementById('postRichEditor');
     if (!editor) return;
     restoreRichSelection(editor);
-    try { document.execCommand('foreColor', false, color); } catch (e) {}
+    try {
+        // Chrome/Safari 默认可能生成 <font color>；优先用 span style，服务端两种都保留
+        document.execCommand('styleWithCSS', false, true);
+        document.execCommand('foreColor', false, color);
+        document.execCommand('styleWithCSS', false, false);
+    } catch (e) {
+        try { document.execCommand('foreColor', false, color); } catch (e2) {}
+    }
     closeRichColorPicker();
     updateRichToolbarState();
 }

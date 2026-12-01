@@ -744,7 +744,7 @@ def _render_markdown(text):
 
 
 _RICH_TAGS = [
-    "p", "br", "div", "span", "b", "strong", "i", "em", "u", "s", "strike",
+    "p", "br", "div", "span", "font", "b", "strong", "i", "em", "u", "s", "strike",
     "h1", "h2", "h3", "h4", "blockquote", "ul", "ol", "li", "a", "img",
     "pre", "code",
 ]
@@ -752,6 +752,7 @@ _RICH_ATTRS = {
     "*": ["style"],
     "a": ["href", "title", "target", "rel"],
     "img": ["src", "alt", "title"],
+    "font": ["color"],
 }
 _RICH_CSS = CSSSanitizer(allowed_css_properties=["text-align", "color", "background-color"])
 
