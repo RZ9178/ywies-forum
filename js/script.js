@@ -827,7 +827,16 @@ function bindPostModal() {
     document.getElementById('postTitle').addEventListener('input', updatePostCounters);
 }
 
+function identityCanCreateContent() {
+    const status = Auth.user && Auth.user.identity_status;
+    return !status || status === 'verified' || status === 'legacy';
+}
+
 function openPostModal() {
+    if (!identityCanCreateContent()) {
+        alert(T('identityCannotPost'));
+        return;
+    }
     if (!Auth.isLoggedIn()) {
         alert(T('loginToPost'));
         window.location.href = 'login.html';
@@ -2504,6 +2513,10 @@ function handleMentionKeydown(e) {
 }
 
 async function submitComment() {
+    if (!identityCanCreateContent()) {
+        alert(T('identityCannotPost'));
+        return;
+    }
     if (commentSubmitting) return;
     if (!Auth.isLoggedIn()) {
         alert(T('loginToComment'));
@@ -2615,6 +2628,14 @@ function bindProfileModal() {
         if (currentProfileData) renderProfile(currentProfileData);
     });
     document.getElementById('profileEditPen').addEventListener('click', openProfileEdit);
+    document.getElementById('profileIdentityBtn').addEventListener('click', openIdentityRequest);
+    document.getElementById('identityClose').addEventListener('click', closeIdentityRequest);
+    document.getElementById('identityCancel').addEventListener('click', closeIdentityRequest);
+    document.getElementById('identitySubmit').addEventListener('click', submitIdentityRequest);
+    document.getElementById('identityEmail').addEventListener('input', updateIdentityForm);
+    document.getElementById('identityModal').addEventListener('click', function (e) {
+        if (e.target === this) closeIdentityRequest();
+    });
     document.getElementById('profileEditClose').addEventListener('click', closeProfileEdit);
     document.getElementById('profileEditCancel').addEventListener('click', closeProfileEdit);
     document.getElementById('profileEditSave').addEventListener('click', saveProfileEdit);
@@ -3067,6 +3088,85 @@ async function loadConnections() {
     } catch (e) {
         if (requestId !== connectionsRequestId) return;
         list.innerHTML = '<div class="profile-empty">' + T('profileConnectionsFailed') + '</div>';
+    }
+}
+
+function deriveNameFromSchoolEmail(email) {
+    const local = String(email || '').split('@')[0].replace(/\d+$/, '');
+    return local.split(/[._-]+/).filter(Boolean).map(function (p) {
+        return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+    }).join(' ');
+}
+
+function updateIdentityForm() {
+    const email = document.getElementById('identityEmail').value.trim().toLowerCase();
+    const nameInput = document.getElementById('identityRealName');
+    const warning = document.getElementById('identityWarning');
+    const isSchool = email.endsWith('@ywies.com');
+    if (isSchool) {
+        nameInput.value = deriveNameFromSchoolEmail(email);
+        nameInput.readOnly = true;
+        warning.hidden = true;
+    } else {
+        nameInput.readOnly = false;
+        warning.hidden = false;
+    }
+}
+
+async function openIdentityRequest() {
+    const u = Auth.user || {};
+    document.getElementById('identityEmail').value = u.email || '';
+    document.getElementById('identityRealName').value = u.real_name || '';
+    document.getElementById('identityClassName').value = u.class_name || '';
+    document.getElementById('identityRequestStatus').textContent = '';
+    updateIdentityForm();
+    document.getElementById('identityModal').hidden = false;
+    try {
+        const res = await Auth.get('/api/me/identity-request');
+        if (!res.ok) return;
+        const data = await res.json();
+        const req = data.request;
+        if (!req) return;
+        document.getElementById('identityEmail').value = req.email || '';
+        document.getElementById('identityRealName').value = req.real_name || '';
+        document.getElementById('identityClassName').value = req.class_name || '';
+        updateIdentityForm();
+        if (req.status === 'pending') {
+            document.getElementById('identityRequestStatus').textContent = T('identityPending');
+        } else if (req.status === 'rejected') {
+            document.getElementById('identityRequestStatus').textContent = T('identityRejected') + (req.admin_note ? '：' + req.admin_note : '');
+        } else if (req.status === 'approved') {
+            document.getElementById('identityRequestStatus').textContent = T('identityApproved');
+        }
+    } catch (e) {}
+}
+
+function closeIdentityRequest() {
+    document.getElementById('identityModal').hidden = true;
+}
+
+async function submitIdentityRequest() {
+    const email = document.getElementById('identityEmail').value.trim().toLowerCase();
+    const realName = document.getElementById('identityRealName').value.trim();
+    const className = document.getElementById('identityClassName').value.trim();
+    const status = document.getElementById('identityRequestStatus');
+    if (!email || !className) { status.textContent = T('identityFillRequired'); return; }
+    if (!email.endsWith('@ywies.com') && !realName) { status.textContent = T('regRealNameRequired'); return; }
+    const btn = document.getElementById('identitySubmit');
+    btn.disabled = true;
+    try {
+        const res = await Auth.post('/api/me/identity-request', {
+            email: email, real_name: realName, class_name: className
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(function () { return {}; });
+            throw new Error(err.error || T('identityFailed'));
+        }
+        status.textContent = T('identityPending');
+    } catch (e) {
+        status.textContent = T('identityFailed') + '：' + e.message;
+    } finally {
+        btn.disabled = false;
     }
 }
 

@@ -6,7 +6,7 @@
     <title>YWIES 论坛</title>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/misans@5.0.0/lib/Normal/MiSansVF.min.css" crossorigin="anonymous">
-    <link rel="stylesheet" href="style.css?v=20261125f">
+    <link rel="stylesheet" href="style.css?v=20261201a">
 </head>
 <body>
 
@@ -128,6 +128,7 @@
                 <svg class="icon" aria-hidden="true"><use href="#i-back"></use></svg>
             </button>
             <div class="profile-toolbar" id="profileToolbar" hidden>
+                <button type="button" class="profile-tool" id="profileIdentityBtn" data-i18n="identityRequestBtn">修改身份</button>
                 <a href="admin.html" class="profile-tool" id="profileAdminLink" data-i18n="admin">后台</a>
                 <button type="button" class="profile-tool" id="profileLangBtn">English</button>
                 <button type="button" class="profile-tool danger" id="profileLogoutBtn" data-i18n="logout">退出</button>
@@ -213,7 +214,38 @@
         </div>
     </div>
 
-    <!-- 关注/粉丝列表 -->
+    <!-- 申请修改身份信息 -->
+    <div class="modal-mask" id="identityModal" hidden>
+        <div class="modal identity-modal">
+            <div class="modal-head">
+                <span data-i18n="identityRequestTitle">申请修改身份信息</span>
+                <button type="button" class="modal-close" id="identityClose">×</button>
+            </div>
+            <div class="modal-body">
+                <div class="auth-warning" id="identityWarning" hidden data-i18n="identityNonSchoolWarning">非学校邮箱需要管理员联系确认身份，确认前不能发帖或评论。</div>
+                <div class="post-form-group">
+                    <label data-i18n="regEmailLabel">学校邮箱</label>
+                    <input type="email" id="identityEmail" maxlength="120" placeholder="name@ywies.com">
+                </div>
+                <div class="post-form-group">
+                    <label data-i18n="regRealNameLabel">真实姓名</label>
+                    <input type="text" id="identityRealName" maxlength="80">
+                </div>
+                <div class="post-form-group">
+                    <label data-i18n="regClassNameLabel">班级</label>
+                    <input type="text" id="identityClassName" maxlength="30">
+                </div>
+                <div class="edit-hint" data-i18n="identityRequestHint">提交后由管理员审核，通过后才会更新你的身份信息。</div>
+                <div class="edit-status" id="identityRequestStatus"></div>
+            </div>
+            <div class="edit-footer">
+                <button type="button" class="btn" id="identityCancel" data-i18n="cancel">取消</button>
+                <button type="button" class="btn-post" id="identitySubmit" data-i18n="identitySubmit">提交申请</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 关注/粉丝列表 -->    <!-- 关注/粉丝列表 -->
     <div class="modal-mask" id="connectionsModal" hidden>
         <div class="modal connections-modal">
             <button type="button" class="modal-close connections-close" id="connectionsClose" aria-label="关闭">×</button>
@@ -494,9 +526,9 @@
         </div>
     </div>
 
-    <script src="js/auth.js?v=20261125f"></script>
-    <script src="js/i18n.js?v=20261125f"></script>
-    <script src="js/chat.js?v=20261125f"></script>
-    <script src="js/script.js?v=20261125f"></script>
+    <script src="js/auth.js?v=20261201a"></script>
+    <script src="js/i18n.js?v=20261201a"></script>
+    <script src="js/chat.js?v=20261201a"></script>
+    <script src="js/script.js?v=20261201a"></script>
 </body>
 </html>

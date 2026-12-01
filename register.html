@@ -6,58 +6,229 @@
     <title>注册 - YWIES 论坛</title>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/misans@5.0.0/lib/Normal/MiSansVF.min.css" crossorigin="anonymous">
-    <link rel="stylesheet" href="style.css?v=20261125f">
+    <link rel="stylesheet" href="style.css?v=20261201a">
 </head>
 <body class="auth-page" data-page-title="registerPageTitle">
-    <div class="auth-box">
+    <div class="auth-box register-box">
         <a href="index.html" class="auth-logo" data-i18n="appName">YWIES 论坛</a>
         <button type="button" class="auth-lang js-lang-toggle" title="切换语言">EN</button>
-        <h1 data-i18n="authRegisterTitle">注册新账号</h1>
 
-        <div class="auth-form">
-            <div class="form-group">
-                <label data-i18n="nickname">昵称</label>
-                <input type="text" id="regName" placeholder="给自己起个昵称" data-i18n-placeholder="regNamePlaceholder">
+        <div id="registerInfoStep">
+            <h1 data-i18n="authRegisterTitle">注册新账号</h1>
+            <div class="auth-step" data-i18n="regStepOne">1 / 2 身份信息</div>
+
+            <div class="auth-form">
+                <div class="form-group">
+                    <label data-i18n="regEmailLabel">邮箱</label>
+                    <input type="email" id="regEmail" autocomplete="email" maxlength="120"
+                           placeholder="tom.guo2018@ywies.com" data-i18n-placeholder="regEmailPlaceholder">
+                </div>
+
+                <div class="form-group">
+                    <label data-i18n="regCodeLabel">验证码</label>
+                    <div class="reg-code-row">
+                        <input type="text" id="regCode" inputmode="numeric" maxlength="6"
+                               placeholder="6 位验证码" data-i18n-placeholder="regCodePlaceholder">
+                        <button type="button" class="reg-send" id="regSendCode" data-i18n="regSendCode">发送验证码</button>
+                    </div>
+                </div>
+
+                <div class="auth-warning" id="regEmailWarning" hidden data-i18n="regNonSchoolWarning">
+                    非学校邮箱需要管理员联系确认身份，确认前不能发帖或评论。请填写真实姓名和班级。
+                </div>
+
+                <div class="form-group">
+                    <label data-i18n="regRealNameLabel">真实姓名</label>
+                    <input type="text" id="regRealName" maxlength="80" placeholder="你的真实姓名">
+                    <div class="auth-hint" id="regNameHint" hidden data-i18n="regSchoolNameHint">已根据学校邮箱自动填写姓名</div>
+                </div>
+
+                <div class="form-group">
+                    <label data-i18n="regClassNameLabel">班级</label>
+                    <input type="text" id="regClass" maxlength="30" placeholder="例如 A1B">
+                </div>
+
+                <div class="form-group">
+                    <label data-i18n="regPasswordLabel">密码（至少 6 位）</label>
+                    <input type="password" id="regPassword" autocomplete="new-password"
+                           placeholder="设置密码" data-i18n-placeholder="regPasswordPlaceholder">
+                </div>
+
+                <button class="btn-primary" id="regNext" data-i18n="regNext">下一步</button>
+                <p class="auth-switch"><span data-i18n="haveAccount">已有账号？</span> <a href="login.html" data-i18n="loginLink">直接登录</a></p>
             </div>
+        </div>
 
-            <div class="form-group">
-                <label data-i18n="passwordMinLabel">密码（至少 6 位）</label>
-                <input type="password" id="regPassword" placeholder="设置密码" data-i18n-placeholder="regPasswordPlaceholder">
+        <div id="registerNicknameStep" hidden>
+            <h1 data-i18n="regNicknameTitle">取个昵称</h1>
+            <div class="auth-step" data-i18n="regStepTwo">2 / 2 昵称</div>
+            <p class="auth-note" data-i18n="regNicknameNote">真实姓名不会公开，网站上只显示昵称。</p>
+            <div class="auth-form">
+                <div class="form-group">
+                    <label data-i18n="regNicknameLabel">昵称</label>
+                    <input type="text" id="regNickname" maxlength="30" autocomplete="nickname"
+                           placeholder="给自己起个昵称" data-i18n-placeholder="regNicknamePlaceholder">
+                </div>
+                <button class="btn-primary" id="regFinish" data-i18n="regFinish">完成注册</button>
+                <button class="auth-back" id="regBack" type="button" data-i18n="regBack">← 返回修改身份信息</button>
             </div>
-
-            <button class="btn-primary" id="regBtn" onclick="doRegister()" data-i18n="registerButton">注册</button>
-
-            <p class="auth-switch"><span data-i18n="haveAccount">已有账号？</span> <a href="login.html" data-i18n="loginLink">直接登录</a></p>
         </div>
     </div>
 
-    <script src="js/auth.js?v=20261125f"></script>
-    <script src="js/i18n.js?v=20261125f"></script>
+    <script src="js/auth.js?v=20261201a"></script>
+    <script src="js/i18n.js?v=20261201a"></script>
     <script>
-        async function doRegister() {
-            const username = document.getElementById('regName').value.trim();
+        let regData = { email: '', code: '', password: '', real_name: '', class_name: '' };
+        let regCountdown = null;
+        let regSending = false;
+
+        function regT(key) { return I18n.t(key); }
+
+        function isSchoolEmail(email) {
+            return String(email || '').trim().toLowerCase().endsWith('@ywies.com');
+        }
+
+        function deriveSchoolName(email) {
+            const local = String(email || '').split('@')[0].replace(/\d+$/, '');
+            return local.split(/[._-]+/).filter(Boolean).map(function (p) {
+                return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
+            }).join(' ');
+        }
+
+        function syncEmailFields() {
+            const email = document.getElementById('regEmail').value.trim().toLowerCase();
+            const nameInput = document.getElementById('regRealName');
+            const warning = document.getElementById('regEmailWarning');
+            const hint = document.getElementById('regNameHint');
+            if (!email) {
+                warning.hidden = true;
+                hint.hidden = true;
+                nameInput.readOnly = false;
+                return;
+            }
+            if (isSchoolEmail(email)) {
+                nameInput.value = deriveSchoolName(email);
+                nameInput.readOnly = true;
+                warning.hidden = true;
+                hint.hidden = false;
+            } else {
+                nameInput.readOnly = false;
+                warning.hidden = false;
+                hint.hidden = true;
+            }
+        }
+
+        async function sendRegisterCode() {
+            if (regSending) return;
+            const email = document.getElementById('regEmail').value.trim().toLowerCase();
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+                alert(regT('regEmailInvalid'));
+                return;
+            }
+            regSending = true;
+            const btn = document.getElementById('regSendCode');
+            btn.disabled = true;
+            try {
+                const res = await Auth.post('/api/send-code', { email: email });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || regT('regSendFailed'));
+                alert(regT('regCodeSent'));
+                let left = 60;
+                btn.textContent = left + 's';
+                clearInterval(regCountdown);
+                regCountdown = setInterval(function () {
+                    left -= 1;
+                    if (left <= 0) {
+                        clearInterval(regCountdown);
+                        btn.disabled = false;
+                        btn.textContent = regT('regSendCode');
+                    } else {
+                        btn.textContent = left + 's';
+                    }
+                }, 1000);
+            } catch (e) {
+                alert(e.message);
+                btn.disabled = false;
+            } finally {
+                regSending = false;
+            }
+        }
+
+        async function precheckRegister() {
+            const email = document.getElementById('regEmail').value.trim().toLowerCase();
+            const code = document.getElementById('regCode').value.trim();
+            const realName = document.getElementById('regRealName').value.trim();
+            const className = document.getElementById('regClass').value.trim();
             const password = document.getElementById('regPassword').value.trim();
-            if (!username || !password) { alert(I18n.t('fillBoth')); return; }
-            const btn = document.getElementById('regBtn');
+            if (!email) { alert(regT('regEmailInvalid')); return; }
+            if (!code) { alert(regT('regCodeRequired')); return; }
+            if (!isSchoolEmail(email) && !realName) { alert(regT('regRealNameRequired')); return; }
+            if (!className) { alert(regT('regClassNameRequired')); return; }
+            if (password.length < 6) { alert(regT('regPasswordShort')); return; }
+            const btn = document.getElementById('regNext');
+            btn.disabled = true;
+            try {
+                const res = await Auth.post('/api/register/precheck', {
+                    email: email, code: code, password: password,
+                    real_name: realName, class_name: className
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || regT('registerFailed'));
+                regData = {
+                    email: data.email, code: code, password: password,
+                    real_name: data.real_name, class_name: data.class_name
+                };
+                document.getElementById('registerInfoStep').hidden = true;
+                document.getElementById('registerNicknameStep').hidden = false;
+                document.getElementById('regNickname').focus();
+            } catch (e) {
+                alert(e.message);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function finishRegister() {
+            const nickname = document.getElementById('regNickname').value.trim();
+            if (nickname.length < 2) { alert(regT('regNicknameRequired')); return; }
+            const btn = document.getElementById('regFinish');
             btn.disabled = true;
             try {
                 const res = await Auth.post('/api/register', {
-                    username: username, password: password
+                    nickname: nickname, password: regData.password,
+                    email: regData.email, code: regData.code,
+                    real_name: regData.real_name, class_name: regData.class_name
                 });
                 const data = await res.json();
-                if (!res.ok) throw new Error(data.error || I18n.t('registerFailed'));
+                if (!res.ok) throw new Error(data.error || regT('registerFailed'));
                 Auth.save(data.token, data.user);
+                if (data.user.identity_status === 'pending') {
+                    alert(regT('regPendingReview'));
+                }
                 window.location.href = 'index.html';
             } catch (e) {
                 alert(e.message);
                 btn.disabled = false;
             }
         }
-        ['regName','regPassword'].forEach(function (id) {
+
+        document.getElementById('regEmail').addEventListener('input', syncEmailFields);
+        document.getElementById('regSendCode').addEventListener('click', sendRegisterCode);
+        document.getElementById('regNext').addEventListener('click', precheckRegister);
+        document.getElementById('regFinish').addEventListener('click', finishRegister);
+        document.getElementById('regBack').addEventListener('click', function () {
+            document.getElementById('registerNicknameStep').hidden = true;
+            document.getElementById('registerInfoStep').hidden = false;
+        });
+        ['regEmail', 'regCode', 'regRealName', 'regClass', 'regPassword'].forEach(function (id) {
             document.getElementById(id).addEventListener('keydown', function (e) {
-                if (e.key === 'Enter') doRegister();
+                if (e.key === 'Enter' && !e.isComposing) precheckRegister();
             });
         });
+        document.getElementById('regNickname').addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' && !e.isComposing) finishRegister();
+        });
+        syncEmailFields();
     </script>
 </body>
 </html>

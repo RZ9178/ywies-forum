@@ -3048,3 +3048,59 @@ input[readonly] {
 .comment-menu-item:hover { background: var(--bg-hover); }
 .comment-menu-item.danger { color: var(--danger); }
 .comment-menu-item[hidden] { display: none; }
+
+/* 身份申请 */
+.identity-modal { max-width: 520px; }
+.auth-warning {
+    margin-bottom: 14px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    color: #9a3412;
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+/* 邮箱注册 */
+.register-box { max-width: 470px; }
+.auth-step {
+    margin: -12px 0 18px;
+    color: var(--text-dim);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+}
+.auth-note {
+    margin: -8px 0 18px;
+    color: var(--text-dim);
+    font-size: 12px;
+    line-height: 1.7;
+}
+.auth-hint {
+    margin-top: 6px;
+    color: var(--accent);
+    font-size: 11px;
+}
+.reg-code-row { display: flex; gap: 8px; }
+.reg-code-row input { flex: 1; min-width: 0; }
+.reg-send {
+    flex-shrink: 0;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-elev);
+    color: var(--text);
+    font-size: 12px;
+    white-space: nowrap;
+}
+.reg-send:hover { border-color: var(--accent); color: var(--accent); }
+.reg-send:disabled { opacity: 0.55; cursor: default; }
+.auth-back {
+    display: block;
+    width: 100%;
+    margin-top: 12px;
+    color: var(--text-dim);
+    font-size: 12px;
+    text-align: center;
+}
+.auth-back:hover { color: var(--accent); }

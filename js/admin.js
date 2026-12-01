@@ -19,6 +19,7 @@
         postFilter: 'all',
         users: [],
         userTotal: 0,
+        identityRequests: [],
         userPage: 0,
         userQuery: '',
         userFilter: 'all',
@@ -246,6 +247,48 @@
         $('adminPostNext').disabled = state.postPage + 1 >= pages;
     }
 
+    function identityLabels(status) {
+        return {
+            verified: '已确认',
+            pending: '待确认',
+            rejected: '已拒绝',
+            legacy: '老账号',
+        }[status] || (status || '未知');
+    }
+
+    function identityBadge(status) {
+        const cls = status === 'verified' ? 'admin' : status === 'pending' ? 'image' : 'self';
+        return '<span class="admin-badge ' + cls + '">' + identityLabels(status) + '</span>';
+    }
+
+    function renderIdentityRequests() {
+        const list = $('adminIdentityList');
+        const rows = state.identityRequests || [];
+        const pending = rows.filter(function (r) { return r.status === 'pending'; }).length;
+        $('adminIdentityCount').textContent = pending + ' 待处理';
+        if (!rows.length) {
+            list.innerHTML = '<div class="admin-empty">暂无身份修改申请</div>';
+            return;
+        }
+        list.innerHTML = rows.map(function (r) {
+            const actions = r.status === 'pending'
+                ? '<button type="button" class="admin-btn sm primary" data-request-action="approve" data-id="' + r.id + '">通过</button>' +
+                  '<button type="button" class="admin-btn sm danger" data-request-action="reject" data-id="' + r.id + '">拒绝</button>'
+                : '';
+            return '<div class="admin-item">' +
+                '<div class="admin-user-info">' +
+                    '<div class="admin-user-name">@' + escapeHtml(r.username) + ' ' + identityBadge(r.status) + '</div>' +
+                    '<div class="admin-user-sub">申请资料：' + escapeHtml(r.real_name || '-') + ' · ' + escapeHtml(r.class_name || '-') +
+                        ' · ' + escapeHtml(r.email || '-') + (r.school_email ? ' · 学校邮箱' : ' · 非学校邮箱') + '</div>' +
+                    '<div class="admin-user-nums"><span>提交 ' + formatExact(r.created_at) + '</span>' +
+                        (r.reviewed_at ? '<span>处理 ' + formatExact(r.reviewed_at) + '</span>' : '') +
+                        (r.admin_note ? '<span>备注：' + escapeHtml(r.admin_note) + '</span>' : '') + '</div>' +
+                '</div>' +
+                '<div class="admin-actions">' + actions + '</div>' +
+            '</div>';
+        }).join('');
+    }
+
     function renderUsers() {
         const list = $('adminUserList');
         let users = state.users;
@@ -263,8 +306,10 @@
                         '<div class="admin-user-info">' +
                             '<div class="admin-user-name">' + escapeHtml(u.display_name || u.username) +
                                 (u.is_admin ? ' <span class="admin-badge admin">管理员</span>' : '') +
-                                (self ? ' <span class="admin-badge self">当前账号</span>' : '') + '</div>' +
-                            '<div class="admin-user-sub">@' + escapeHtml(u.username) + ' · ' + escapeHtml(u.email || '无邮箱') + '</div>' +
+                                (self ? ' <span class="admin-badge self">当前账号</span>' : '') +
+                                ' ' + identityBadge(u.identity_status) + '</div>' +
+                            '<div class="admin-user-sub">@' + escapeHtml(u.username) + ' · ' + escapeHtml(u.email || '无邮箱') +
+                                ' · ' + escapeHtml(u.real_name || '未填写姓名') + ' · ' + escapeHtml(u.class_name || '未填写班级') + '</div>' +
                             '<div class="admin-user-nums"><span>帖子 <b>' + (u.post_count || 0) + '</b></span>' +
                                 '<span>评论 <b>' + (u.comment_count || 0) + '</b></span>' +
                                 '<span>硬币 <b>' + (u.coins || 0) + '</b></span>' +
@@ -273,6 +318,9 @@
                     '</div>' +
                     '<div class="admin-actions">' +
                         '<button type="button" class="admin-btn sm" data-action="view-user" data-username="' + escapeHtml(u.username) + '">查看</button>' +
+                        (u.identity_status === 'pending' ?
+                            '<button type="button" class="admin-btn sm primary" data-action="approve-identity" data-id="' + u.id + '">确认身份</button>' +
+                            '<button type="button" class="admin-btn sm danger" data-action="reject-identity" data-id="' + u.id + '">拒绝</button>' : '') +
                         '<button type="button" class="admin-btn sm" data-action="role-user" data-id="' + u.id + '"' + (self ? ' disabled' : '') + '>' +
                             (u.is_admin ? '取消管理员' : '设为管理员') + '</button>' +
                         '<button type="button" class="admin-btn sm" data-action="reset-user" data-id="' + u.id + '"' + (self ? ' disabled' : '') + '>重置密码</button>' +
@@ -311,7 +359,7 @@
             }).join('') : '<div class="admin-empty">暂无帖子</div>';
         } else {
             const rows = d.deletions || [];
-            const names = { delete_post: '删除帖子', delete_comment: '删除评论', delete_user: '删除账号', set_admin: '修改管理员', reset_password: '重置密码', pin_post: '置顶帖子', unpin_post: '取消置顶', pin_comment: '置顶评论', unpin_comment: '取消置顶评论' };
+            const names = { delete_post: '删除帖子', delete_comment: '删除评论', delete_user: '删除账号', set_admin: '修改管理员', reset_password: '重置密码', pin_post: '置顶帖子', unpin_post: '取消置顶', pin_comment: '置顶评论', unpin_comment: '取消置顶评论', approve_identity: '通过身份申请', set_identity: '修改身份状态' };
             wrap.innerHTML = rows.length ? rows.map(function (x) {
                 let content = x.content || '';
                 try { content = JSON.stringify(JSON.parse(content), null, 2); } catch (e) {}
@@ -409,11 +457,18 @@
         renderAudit();
     }
 
+    async function loadIdentityRequests() {
+        $('adminIdentityList').innerHTML = '<div class="admin-loading">加载中...</div>';
+        const data = await apiGet('/api/admin/identity-requests');
+        state.identityRequests = data.requests || [];
+        renderIdentityRequests();
+    }
+
     async function loadAll() {
         const btn = $('adminRefresh');
         btn.disabled = true;
         try {
-            await Promise.all([loadStats(), loadPins(), loadPosts(), loadUsers(), loadAudit()]);
+            await Promise.all([loadStats(), loadPins(), loadPosts(), loadUsers(), loadAudit(), loadIdentityRequests()]);
             renderOverview();
         } catch (e) {
             toast(e.message || '加载失败', 'error');
@@ -617,6 +672,54 @@
         document.body.removeChild(ta);
     }
 
+    async function approveIdentityUser(id, username) {
+        const ok = await askConfirm('确认身份', '确定确认 @' + username + ' 的真实身份？确认后该账号可以发帖和评论。', '确认');
+        if (!ok) return;
+        try {
+            await apiPost('/api/admin/users/' + id + '/identity', { status: 'verified' });
+            toast('身份已确认', 'success');
+            await Promise.all([loadUsers(), loadIdentityRequests(), loadAudit()]);
+        } catch (e) {
+            toast(e.message || '操作失败', 'error');
+        }
+    }
+
+    async function rejectIdentityUser(id, username) {
+        const ok = await askConfirm('拒绝身份', '确定拒绝 @' + username + ' 的身份？该账号仍然可以浏览，但不能发帖或评论。', '拒绝');
+        if (!ok) return;
+        try {
+            await apiPost('/api/admin/users/' + id + '/identity', { status: 'rejected' });
+            toast('已拒绝', 'success');
+            await Promise.all([loadUsers(), loadIdentityRequests(), loadAudit()]);
+        } catch (e) {
+            toast(e.message || '操作失败', 'error');
+        }
+    }
+
+    async function approveIdentityRequest(id) {
+        const ok = await askConfirm('通过身份申请', '确定通过这条身份修改申请？用户资料会立即更新。', '通过');
+        if (!ok) return;
+        try {
+            await apiPost('/api/admin/identity-requests/' + id + '/approve', {});
+            toast('申请已通过', 'success');
+            await Promise.all([loadUsers(), loadIdentityRequests(), loadAudit()]);
+        } catch (e) {
+            toast(e.message || '操作失败', 'error');
+        }
+    }
+
+    async function rejectIdentityRequest(id) {
+        const note = window.prompt('拒绝原因（可留空）', '');
+        if (note === null) return;
+        try {
+            await apiPost('/api/admin/identity-requests/' + id + '/reject', { note: note });
+            toast('申请已拒绝', 'success');
+            await loadIdentityRequests();
+        } catch (e) {
+            toast(e.message || '操作失败', 'error');
+        }
+    }
+
     function bindEvents() {
         document.querySelectorAll('[data-view]').forEach(function (btn) {
             btn.addEventListener('click', function () { switchView(this.getAttribute('data-view')); });
@@ -705,6 +808,8 @@
             const user = state.users.filter(function (u) { return u.id === id; })[0] || {};
             const action = btn.getAttribute('data-action');
             if (action === 'view-user') openUserDetail(username);
+            if (action === 'approve-identity') approveIdentityUser(id, user.username);
+            if (action === 'reject-identity') rejectIdentityUser(id, user.username);
             if (action === 'role-user') changeRole(id, user.username, !!user.is_admin);
             if (action === 'reset-user') resetPassword(id, user.username);
             if (action === 'delete-user') deleteUser(id, user.username);
@@ -714,6 +819,13 @@
             if (row) openUserDetail(row.getAttribute('data-open-user'));
         });
 
+        $('adminIdentityList').addEventListener('click', function (e) {
+            const btn = e.target.closest('[data-request-action]');
+            if (!btn) return;
+            const id = Number(btn.getAttribute('data-id'));
+            if (btn.getAttribute('data-request-action') === 'approve') approveIdentityRequest(id);
+            if (btn.getAttribute('data-request-action') === 'reject') rejectIdentityRequest(id);
+        });
         $('adminPinList').addEventListener('click', function (e) {
             const btn = e.target.closest('[data-action]');
             if (!btn) return;

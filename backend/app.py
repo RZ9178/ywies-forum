@@ -15,6 +15,7 @@
 #   GET  /api/admin/stats          -> 注册用户数等统计（管理员）
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -35,7 +36,7 @@ from flask import Flask, request, jsonify, send_from_directory, send_file, redir
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from ai_client import ai_reply
-from email_service import send_code
+from email_service import send_code, is_configured as email_is_configured
 
 app = Flask(__name__)
 
@@ -58,8 +59,6 @@ LEVEL_POST_THRESHOLDS = ((30, 4), (10, 3), (3, 2), (0, 1))
 
 app.config["MAX_CONTENT_LENGTH"] = MAX_IMAGE_BYTES + 2 * 1024 * 1024
 
-_CODE_STORE = {}
-CODE_TTL = 300
 _SESSION_STORE = {}
 SESSION_TTL = 30 * 24 * 3600  # 登录态 30 天
 
@@ -161,7 +160,8 @@ def _get_current_user():
     try:
         row = conn.execute(
             "SELECT u.id, u.email, u.username, u.is_admin, u.coins, u.display_name, u.bio, u.avatar, u.banner, "
-            "u.likes_public, u.bookmarks_public, u.following_public, u.followers_public FROM sessions s "
+            "u.likes_public, u.bookmarks_public, u.following_public, u.followers_public, "
+            "u.real_name, u.class_name, u.email_verified, u.school_email, u.identity_status FROM sessions s "
             "JOIN users u ON u.username = s.username "
             "WHERE s.token=? AND s.expires>?",
             (token, time.time()),
@@ -170,7 +170,8 @@ def _get_current_user():
             # 兼容旧 token（users.token 单列），迁移后会自动复制进 sessions
             row = conn.execute(
                 "SELECT id, email, username, is_admin, coins, display_name, bio, avatar, banner, "
-                "likes_public, bookmarks_public, following_public, followers_public "
+                "likes_public, bookmarks_public, following_public, followers_public, "
+                "real_name, class_name, email_verified, school_email, identity_status "
                 "FROM users WHERE token=? AND token_expires>?",
                 (token, time.time()),
             ).fetchone()
@@ -227,73 +228,249 @@ def admin_required(f):
     return wrapper
 
 
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+CODE_TTL = 300
+CODE_MAX_ATTEMPTS = 5
+
+
+def _normalize_text(value):
+    return re.sub(r"\s+", " ", (value or "").strip())
+
+
+def _is_school_email(email):
+    return email.lower().endswith("@ywies.com")
+
+
+def _derive_school_name(email):
+    local = email.split("@", 1)[0]
+    local = re.sub(r"\d+$", "", local)
+    parts = [p.capitalize() for p in re.split(r"[._-]+", local) if p]
+    return " ".join(parts) or local.capitalize()
+
+
+def _identity_key(real_name, class_name):
+    return (_normalize_text(real_name).lower() + "|" + _normalize_text(class_name).lower())
+
+
+def _hash_code(email, code):
+    return hashlib.sha256(("ywies-code:" + email + ":" + code).encode("utf-8")).hexdigest()
+
+
+def _validate_identity_fields(data):
+    email = (data.get("email") or "").strip().lower()
+    if not EMAIL_RE.match(email):
+        return None, "邮箱格式不对"
+    class_name = _normalize_text(data.get("class_name"))[:30]
+    if not class_name:
+        return None, "请填写班级"
+    school = _is_school_email(email)
+    if school:
+        real_name = _derive_school_name(email)
+    else:
+        real_name = _normalize_text(data.get("real_name"))[:80]
+        if not real_name:
+            return None, "非学校邮箱需要填写真实姓名"
+    if not real_name:
+        return None, "无法从邮箱识别姓名，请使用非学校邮箱并填写真实姓名"
+    return {
+        "email": email,
+        "real_name": real_name,
+        "class_name": class_name,
+        "school_email": 1 if school else 0,
+        "identity_key": _identity_key(real_name, class_name),
+    }, ""
+
+
+def _identity_unavailable(conn, info, exclude_id=0):
+    row = conn.execute(
+        "SELECT id FROM users WHERE LOWER(email)=LOWER(?) AND id<>?",
+        (info["email"], exclude_id),
+    ).fetchone()
+    if row:
+        return "这个邮箱已经注册过了"
+    row = conn.execute(
+        "SELECT id FROM users WHERE identity_key=? AND id<>? AND identity_key<>''",
+        (info["identity_key"], exclude_id),
+    ).fetchone()
+    if row:
+        return "这个姓名和班级已经注册过账号，请联系管理员"
+    return ""
+
+
+def _verify_email_code(conn, email, code, consume=False):
+    now = time.time()
+    row = conn.execute(
+        "SELECT id, code_hash, expires_at, attempts, used FROM email_codes "
+        "WHERE email=? AND purpose='register' ORDER BY id DESC LIMIT 1",
+        (email,),
+    ).fetchone()
+    if not row or row["used"]:
+        return False, "验证码不存在或已使用"
+    if row["expires_at"] < now:
+        return False, "验证码已过期，请重新发送"
+    if (row["attempts"] or 0) >= CODE_MAX_ATTEMPTS:
+        return False, "验证码错误次数过多，请重新发送"
+    if row["code_hash"] != _hash_code(email, code):
+        conn.execute("UPDATE email_codes SET attempts=COALESCE(attempts,0)+1 WHERE id=?", (row["id"],))
+        return False, "验证码不正确"
+    if consume:
+        conn.execute("UPDATE email_codes SET used=1 WHERE id=?", (row["id"],))
+    return True, ""
+
+
 @app.route("/api/send-code", methods=["POST"])
 def send_code_api():
     data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").strip().lower()
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+    if not EMAIL_RE.match(email):
         return jsonify({"error": "邮箱格式不对"}), 400
+    if not email_is_configured() and os.getenv("EMAIL_TEST_MODE") != "1":
+        return jsonify({"error": "邮件服务尚未配置，请联系管理员"}), 503
     conn = get_db()
     try:
-        row = conn.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
-        if row:
+        if conn.execute("SELECT id FROM users WHERE LOWER(email)=LOWER(?)", (email,)).fetchone():
             return jsonify({"error": "这个邮箱已经注册过了"}), 400
+        now = time.time()
+        minute_count = conn.execute(
+            "SELECT COUNT(*) AS c FROM email_codes WHERE email=? AND created_at>?",
+            (email, now - 60),
+        ).fetchone()["c"]
+        if minute_count > 0:
+            return jsonify({"error": "验证码发送太频繁，请 60 秒后再试"}), 429
+        day_count = conn.execute(
+            "SELECT COUNT(*) AS c FROM email_codes WHERE email=? AND created_at>?",
+            (email, now - 86400),
+        ).fetchone()["c"]
+        if day_count >= 10:
+            return jsonify({"error": "今天验证码发送次数过多，请明天再试"}), 429
+        conn.execute(
+            "DELETE FROM email_codes WHERE created_at<?", (now - 172800,)
+        )
+        code = f"{secrets.randbelow(1000000):06d}"
+        conn.execute(
+            "INSERT INTO email_codes (email, code_hash, purpose, expires_at, created_at) "
+            "VALUES (?, ?, 'register', ?, ?)",
+            (email, _hash_code(email, code), now + CODE_TTL, now),
+        )
+        code_id = conn.max_id("email_codes")
+        conn.commit()
     finally:
         conn.close()
-    code = f"{secrets.randbelow(1000000):06d}"
-    _CODE_STORE[email] = (code, time.time() + CODE_TTL)
     ok = send_code(email, code)
     if not ok:
-        return jsonify({"error": "邮件发送失败"}), 500
+        conn = get_db()
+        try:
+            conn.execute("DELETE FROM email_codes WHERE id=?", (code_id,))
+            conn.commit()
+        finally:
+            conn.close()
+        return jsonify({"error": "邮件发送失败，请检查 SMTP 配置"}), 500
     return jsonify({"ok": True, "message": "验证码已发送（5 分钟内有效）"})
+
+
+@app.route("/api/register/precheck", methods=["POST"])
+def register_precheck():
+    data = request.get_json(silent=True) or {}
+    password = (data.get("password") or "").strip()
+    if len(password) < 6:
+        return jsonify({"error": "密码至少 6 位"}), 400
+    info, err = _validate_identity_fields(data)
+    if not info:
+        return jsonify({"error": err}), 400
+    code = (data.get("code") or "").strip()
+    if not code:
+        return jsonify({"error": "请填写验证码"}), 400
+    conn = get_db()
+    try:
+        unavailable = _identity_unavailable(conn, info)
+        if unavailable:
+            return jsonify({"error": unavailable}), 400
+        ok, err = _verify_email_code(conn, info["email"], code, consume=False)
+        conn.commit()
+        if not ok:
+            return jsonify({"error": err}), 400
+        return jsonify({
+            "ok": True,
+            "email": info["email"],
+            "real_name": info["real_name"],
+            "class_name": info["class_name"],
+            "school_email": info["school_email"],
+        })
+    finally:
+        conn.close()
 
 
 @app.route("/api/register", methods=["POST"])
 def register():
     data = request.get_json(silent=True) or {}
-    username = (data.get("username") or "").strip()
+    nickname = (data.get("nickname") or "").strip()
     password = (data.get("password") or "").strip()
-    if not username or len(username) < 2:
+    if not nickname or len(nickname) < 2:
         return jsonify({"error": "昵称至少 2 个字符"}), 400
+    if len(nickname) > 30:
+        return jsonify({"error": "昵称最多 30 个字符"}), 400
     if len(password) < 6:
         return jsonify({"error": "密码至少 6 位"}), 400
-    pwd_hash = generate_password_hash(password)
-    fake_email = username + "@ywies.local"
+    info, err = _validate_identity_fields(data)
+    if not info:
+        return jsonify({"error": err}), 400
+    code = (data.get("code") or "").strip()
+    if not code:
+        return jsonify({"error": "请填写验证码"}), 400
+    today = _today_shanghai()
     conn = get_db()
     try:
-        # 先查重：SQLite 与 PostgreSQL 的异常类型不同，靠异常判断会漏
-        if conn.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone():
+        if conn.execute("SELECT id FROM users WHERE username=?", (nickname,)).fetchone():
             return jsonify({"error": "这个昵称已经被注册了"}), 400
-        today = _today_shanghai()
+        unavailable = _identity_unavailable(conn, info)
+        if unavailable:
+            return jsonify({"error": unavailable}), 400
+        ok, err = _verify_email_code(conn, info["email"], code, consume=True)
+        if not ok:
+            conn.commit()
+            return jsonify({"error": err}), 400
         conn.execute(
-            "INSERT INTO users (email, username, password, is_admin, coins, last_daily_coin, display_name) "
-            "VALUES (?, ?, ?, 0, 10, ?, ?)",
-            (fake_email, username, pwd_hash, today, username),
+            "INSERT INTO users (email, username, password, is_admin, coins, last_daily_coin, display_name, "
+            "real_name, class_name, email_verified, school_email, identity_status, identity_key) "
+            "VALUES (?, ?, ?, 0, 10, ?, ?, ?, ?, 1, ?, ?, ?)",
+            (
+                info["email"], nickname, generate_password_hash(password), today, nickname,
+                info["real_name"], info["class_name"], info["school_email"],
+                "verified" if info["school_email"] else "pending", info["identity_key"],
+            ),
         )
         conn.commit()
         token = secrets.token_urlsafe(32)
         expires = time.time() + SESSION_TTL
-        # 按用户名写登录态，不依赖自增 ID（PG 下 cursor.lastrowid 取不到值）
         conn.execute(
             "UPDATE users SET token=?, token_expires=? WHERE username=?",
-            (token, expires, username)
+            (token, expires, nickname),
         )
         conn.execute(
             "INSERT INTO sessions (token, username, expires) VALUES (?, ?, ?)",
-            (token, username, expires),
+            (token, nickname, expires),
         )
         conn.execute("DELETE FROM sessions WHERE expires<=?", (time.time(),))
         conn.commit()
-        user_id = conn.last_id_by_key("users", "username", username)
+        user_id = conn.last_id_by_key("users", "username", nickname)
+        return jsonify({
+            "token": token,
+            "user": {
+                "id": user_id, "email": info["email"], "username": nickname,
+                "is_admin": 0, "coins": 10, "display_name": nickname,
+                "bio": "", "avatar": "", "banner": "",
+                "likes_public": 0, "bookmarks_public": 0,
+                "following_public": 0, "followers_public": 0,
+                "real_name": info["real_name"], "class_name": info["class_name"],
+                "email_verified": 1, "school_email": info["school_email"],
+                "identity_status": "verified" if info["school_email"] else "pending",
+            },
+        })
     except sqlite3.IntegrityError:
-        return jsonify({"error": "这个昵称已经被注册了"}), 400
+        conn.rollback()
+        return jsonify({"error": "这个昵称或邮箱已经被注册了"}), 400
     finally:
         conn.close()
-    return jsonify({"token": token, "user": {"id": user_id, "email": fake_email, "username": username,
-                                             "is_admin": 0, "coins": 10, "display_name": username,
-                                             "bio": "", "avatar": "", "banner": "",
-                                             "likes_public": 0, "bookmarks_public": 0,
-                                             "following_public": 0, "followers_public": 0}})
 
 
 @app.route("/api/login", methods=["POST"])
@@ -337,7 +514,12 @@ def login():
                      "likes_public": row["likes_public"] or 0,
                      "bookmarks_public": row["bookmarks_public"] or 0,
                      "following_public": row["following_public"] or 0,
-                     "followers_public": row["followers_public"] or 0}
+                     "followers_public": row["followers_public"] or 0,
+                     "real_name": row["real_name"] or "",
+                     "class_name": row["class_name"] or "",
+                     "email_verified": row["email_verified"] or 0,
+                     "school_email": row["school_email"] or 0,
+                     "identity_status": row["identity_status"] or "legacy"}
         })
     finally:
         conn.close()
@@ -761,9 +943,18 @@ def vote_poll(post_id):
         conn.close()
 
 
+def _identity_can_post(user):
+    return bool(user and (
+        user.get("is_admin") or
+        (user.get("identity_status") or "legacy") in ("verified", "legacy")
+    ))
+
+
 @app.route("/api/posts", methods=["POST"])
 @login_required
 def create_post():
+    if not _identity_can_post(request.current_user):
+        return jsonify({"error": "账号身份等待管理员确认，暂时不能发帖"}), 403
     data = request.get_json(silent=True) or {}
     title = (data.get("title") or "").strip()
     content = (data.get("content") or "").strip()
@@ -1668,6 +1859,8 @@ def list_comments(post_id):
 @app.route("/api/posts/<int:post_id>/comments", methods=["POST"])
 @login_required
 def create_comment(post_id):
+    if not _identity_can_post(request.current_user):
+        return jsonify({"error": "账号身份等待管理员确认，暂时不能评论"}), 403
     data = request.get_json(silent=True) or {}
     content = (data.get("content") or "").strip()
     author = request.current_user["username"]
@@ -2271,6 +2464,162 @@ def admin_pin_post(post_id):
         conn.close()
 
 
+@app.route("/api/me/identity-request", methods=["POST"])
+@login_required
+def create_identity_request():
+    data = request.get_json(silent=True) or {}
+    info, err = _validate_identity_fields(data)
+    if not info:
+        return jsonify({"error": err}), 400
+    user = request.current_user
+    conn = get_db()
+    try:
+        pending = conn.execute(
+            "SELECT id FROM identity_requests WHERE user_id=? AND status='pending'",
+            (user["id"],),
+        ).fetchone()
+        if pending:
+            return jsonify({"error": "你已经有一条待处理的身份修改申请"}), 400
+        unavailable = _identity_unavailable(conn, info, user["id"])
+        if unavailable:
+            return jsonify({"error": unavailable}), 400
+        conn.execute(
+            "INSERT INTO identity_requests (user_id, username, real_name, class_name, email, school_email) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (user["id"], user["username"], info["real_name"], info["class_name"],
+             info["email"], info["school_email"]),
+        )
+        conn.commit()
+        return jsonify({"ok": True, "status": "pending"})
+    finally:
+        conn.close()
+
+
+@app.route("/api/me/identity-request", methods=["GET"])
+@login_required
+def my_identity_request():
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT id, real_name, class_name, email, school_email, status, admin_note, created_at, reviewed_at "
+            "FROM identity_requests WHERE user_id=? ORDER BY id DESC LIMIT 1",
+            (request.current_user["id"],),
+        ).fetchone()
+        if not row:
+            return jsonify({"request": None})
+        return jsonify({"request": {
+            "id": row["id"], "real_name": row["real_name"] or "",
+            "class_name": row["class_name"] or "", "email": row["email"] or "",
+            "school_email": bool(row["school_email"]), "status": row["status"] or "pending",
+            "admin_note": row["admin_note"] or "",
+            "created_at": _fmt_time(row["created_at"]),
+            "reviewed_at": _fmt_time(row["reviewed_at"]),
+        }})
+    finally:
+        conn.close()
+
+
+@app.route("/api/admin/identity-requests", methods=["GET"])
+@admin_required
+def admin_identity_requests():
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT r.*, u.username AS current_username FROM identity_requests r "
+            "LEFT JOIN users u ON u.id=r.user_id ORDER BY "
+            "CASE WHEN r.status='pending' THEN 0 ELSE 1 END, r.id DESC LIMIT 300"
+        ).fetchall()
+        return jsonify({"requests": [{
+            "id": r["id"], "user_id": r["user_id"],
+            "username": r["current_username"] or r["username"] or "",
+            "real_name": r["real_name"] or "", "class_name": r["class_name"] or "",
+            "email": r["email"] or "", "school_email": bool(r["school_email"]),
+            "status": r["status"] or "pending", "admin_note": r["admin_note"] or "",
+            "reviewer": r["reviewer"] or "",
+            "created_at": _fmt_time(r["created_at"]),
+            "reviewed_at": _fmt_time(r["reviewed_at"]),
+        } for r in rows]})
+    finally:
+        conn.close()
+
+
+@app.route("/api/admin/identity-requests/<int:rid>/approve", methods=["POST"])
+@admin_required
+def approve_identity_request(rid):
+    conn = get_db()
+    try:
+        req = conn.execute("SELECT * FROM identity_requests WHERE id=?", (rid,)).fetchone()
+        if not req or req["status"] != "pending":
+            return jsonify({"error": "申请不存在或已处理"}), 404
+        info = {
+            "email": req["email"] or "",
+            "real_name": req["real_name"] or "",
+            "class_name": req["class_name"] or "",
+            "school_email": 1 if req["school_email"] else 0,
+            "identity_key": _identity_key(req["real_name"] or "", req["class_name"] or ""),
+        }
+        unavailable = _identity_unavailable(conn, info, req["user_id"])
+        if unavailable:
+            return jsonify({"error": unavailable}), 400
+        conn.execute(
+            "UPDATE users SET email=?, real_name=?, class_name=?, email_verified=1, "
+            "school_email=?, identity_status='verified', identity_key=? WHERE id=?",
+            (info["email"], info["real_name"], info["class_name"], info["school_email"],
+             info["identity_key"], req["user_id"]),
+        )
+        conn.execute(
+            "UPDATE identity_requests SET status='approved', reviewer=?, reviewed_at=CURRENT_TIMESTAMP WHERE id=?",
+            (request.current_user["username"], rid),
+        )
+        _log_audit(conn, "approve_identity", request.current_user["username"], "user", req["user_id"], 0,
+                   {"request_id": rid, "email": info["email"]})
+        conn.commit()
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
+
+
+@app.route("/api/admin/identity-requests/<int:rid>/reject", methods=["POST"])
+@admin_required
+def reject_identity_request(rid):
+    data = request.get_json(silent=True) or {}
+    note = (data.get("note") or "").strip()[:500]
+    conn = get_db()
+    try:
+        req = conn.execute("SELECT id, status FROM identity_requests WHERE id=?", (rid,)).fetchone()
+        if not req or req["status"] != "pending":
+            return jsonify({"error": "申请不存在或已处理"}), 404
+        conn.execute(
+            "UPDATE identity_requests SET status='rejected', admin_note=?, reviewer=?, "
+            "reviewed_at=CURRENT_TIMESTAMP WHERE id=?",
+            (note, request.current_user["username"], rid),
+        )
+        conn.commit()
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
+
+
+@app.route("/api/admin/users/<int:uid>/identity", methods=["POST"])
+@admin_required
+def admin_set_identity(uid):
+    data = request.get_json(silent=True) or {}
+    status = (data.get("status") or "").strip()
+    if status not in ("verified", "rejected", "pending"):
+        return jsonify({"error": "状态不合法"}), 400
+    conn = get_db()
+    try:
+        if not conn.execute("SELECT id FROM users WHERE id=?", (uid,)).fetchone():
+            return jsonify({"error": "用户不存在"}), 404
+        conn.execute("UPDATE users SET identity_status=? WHERE id=?", (status, uid))
+        _log_audit(conn, "set_identity", request.current_user["username"], "user", uid, 0,
+                   {"status": status})
+        conn.commit()
+        return jsonify({"ok": True, "identity_status": status})
+    finally:
+        conn.close()
+
+
 @app.route("/api/admin/users", methods=["GET"])
 @admin_required
 def admin_users():
@@ -2287,9 +2636,10 @@ def admin_users():
     params = []
     if q:
         where = ("WHERE (LOWER(u.username) LIKE LOWER(?) OR LOWER(COALESCE(u.display_name,'')) LIKE LOWER(?) "
-                 "OR LOWER(COALESCE(u.email,'')) LIKE LOWER(?))")
+                 "OR LOWER(COALESCE(u.email,'')) LIKE LOWER(?) OR LOWER(COALESCE(u.real_name,'')) LIKE LOWER(?) "
+                 "OR LOWER(COALESCE(u.class_name,'')) LIKE LOWER(?))")
         like = "%" + q + "%"
-        params = [like, like, like]
+        params = [like, like, like, like, like]
     conn = get_db()
     try:
         total = conn.execute(
@@ -2297,7 +2647,8 @@ def admin_users():
         ).fetchone()["c"]
         rows = conn.execute(
             """SELECT u.id, u.username, u.display_name, u.email, u.is_admin, u.coins,
-                      u.avatar, u.created_at,
+                      u.real_name, u.class_name, u.email_verified, u.school_email,
+                      u.identity_status, u.avatar, u.created_at,
                       (SELECT COUNT(*) FROM posts p WHERE p.author=u.username) AS post_count,
                       (SELECT COUNT(*) FROM comments c WHERE c.author=u.username) AS comment_count
                FROM users u """ + where + " ORDER BY u.id DESC LIMIT ? OFFSET ?",
@@ -2309,6 +2660,10 @@ def admin_users():
                 "display_name": r["display_name"] or r["username"],
                 "email": r["email"] or "", "is_admin": r["is_admin"] or 0,
                 "coins": r["coins"] or 0, "avatar": r["avatar"] or "",
+                "real_name": r["real_name"] or "", "class_name": r["class_name"] or "",
+                "email_verified": r["email_verified"] or 0,
+                "school_email": r["school_email"] or 0,
+                "identity_status": r["identity_status"] or "legacy",
                 "post_count": r["post_count"] or 0,
                 "comment_count": r["comment_count"] or 0,
                 "created_at": _fmt_time(r["created_at"]),
@@ -2540,6 +2895,12 @@ def _migrate():
                     bookmarks_public INTEGER DEFAULT 0,
                     following_public INTEGER DEFAULT 0,
                     followers_public INTEGER DEFAULT 0,
+                    real_name TEXT DEFAULT '',
+                    class_name TEXT DEFAULT '',
+                    email_verified INTEGER DEFAULT 0,
+                    school_email INTEGER DEFAULT 0,
+                    identity_status TEXT DEFAULT 'legacy',
+                    identity_key TEXT DEFAULT '',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
@@ -2669,6 +3030,34 @@ def _migrate():
                     post_id INTEGER NOT NULL UNIQUE,
                     pinned_by TEXT DEFAULT '',
                     pinned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS email_codes (
+                    id SERIAL PRIMARY KEY,
+                    email TEXT NOT NULL,
+                    code_hash TEXT NOT NULL,
+                    purpose TEXT DEFAULT 'register',
+                    expires_at DOUBLE PRECISION NOT NULL,
+                    attempts INTEGER DEFAULT 0,
+                    used INTEGER DEFAULT 0,
+                    created_at DOUBLE PRECISION NOT NULL
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS identity_requests (
+                    id SERIAL PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    username TEXT NOT NULL,
+                    real_name TEXT DEFAULT '',
+                    class_name TEXT DEFAULT '',
+                    email TEXT DEFAULT '',
+                    school_email INTEGER DEFAULT 0,
+                    status TEXT DEFAULT 'pending',
+                    admin_note TEXT DEFAULT '',
+                    reviewer TEXT DEFAULT '',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    reviewed_at TIMESTAMP
                 )
             """)
             conn.execute("""
@@ -2815,6 +3204,34 @@ def _migrate():
                 )
             """)
             conn.execute("""
+                CREATE TABLE IF NOT EXISTS email_codes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT NOT NULL,
+                    code_hash TEXT NOT NULL,
+                    purpose TEXT DEFAULT 'register',
+                    expires_at REAL NOT NULL,
+                    attempts INTEGER DEFAULT 0,
+                    used INTEGER DEFAULT 0,
+                    created_at REAL NOT NULL
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS identity_requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    username TEXT NOT NULL,
+                    real_name TEXT DEFAULT '',
+                    class_name TEXT DEFAULT '',
+                    email TEXT DEFAULT '',
+                    school_email INTEGER DEFAULT 0,
+                    status TEXT DEFAULT 'pending',
+                    admin_note TEXT DEFAULT '',
+                    reviewer TEXT DEFAULT '',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    reviewed_at TIMESTAMP
+                )
+            """)
+            conn.execute("""
                 CREATE TABLE IF NOT EXISTS follows (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     follower TEXT NOT NULL,
@@ -2883,7 +3300,8 @@ def _migrate():
 
         # 自动补列（兼容 SQLite 和 PostgreSQL）：老库缺哪列就补哪列
         text_cols = {"tags", "email", "token", "image_url", "images", "reply_to", "last_daily_coin",
-                     "display_name", "bio", "avatar", "banner", "music_artist", "music_url"}
+                     "display_name", "bio", "avatar", "banner", "music_artist", "music_url",
+                     "real_name", "class_name", "identity_key", "identity_status"}
         col_sets = {}
         for table, cols in [
             ("posts", ["tags", "likes", "coins", "image_url", "images"]),
@@ -2891,7 +3309,8 @@ def _migrate():
             ("notifs", ["post_id"]),
             ("users", ["email", "is_admin", "token", "token_expires", "coins", "last_daily_coin",
                        "display_name", "bio", "avatar", "banner", "likes_public", "bookmarks_public",
-                       "following_public", "followers_public"]),
+                       "following_public", "followers_public", "real_name", "class_name",
+                       "email_verified", "school_email", "identity_status", "identity_key"]),
             ("posts", ["board", "kind", "format", "music_artist", "music_url"]),
         ]:
             if is_pg:
@@ -2911,6 +3330,8 @@ def _migrate():
                         coltype = "TEXT DEFAULT 'post'"
                     elif table == "posts" and col == "format":
                         coltype = "TEXT DEFAULT 'plain'"
+                    elif table == "users" and col == "identity_status":
+                        coltype = "TEXT DEFAULT 'legacy'"
                     else:
                         coltype = "TEXT DEFAULT ''" if col in text_cols else "INTEGER DEFAULT 0"
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {coltype}")
@@ -3041,6 +3462,8 @@ def _migrate():
             "CREATE INDEX IF NOT EXISTS idx_poll_options_poll ON poll_options(poll_id)",
             "CREATE INDEX IF NOT EXISTS idx_post_views_post ON post_views(post_id)",
             "CREATE INDEX IF NOT EXISTS idx_post_pins_post ON post_pins(post_id)",
+            "CREATE INDEX IF NOT EXISTS idx_email_codes_email ON email_codes(email, purpose)",
+            "CREATE INDEX IF NOT EXISTS idx_identity_requests_status ON identity_requests(status)",
         ):
             try:
                 conn.execute(ddl)

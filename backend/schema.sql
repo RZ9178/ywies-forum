@@ -1,6 +1,8 @@
 -- schema.sql
 -- CCA 校园发帖平台：建表语句
 
+DROP TABLE IF EXISTS identity_requests;
+DROP TABLE IF EXISTS email_codes;
 DROP TABLE IF EXISTS post_pins;
 DROP TABLE IF EXISTS post_views;
 DROP TABLE IF EXISTS poll_votes;
@@ -36,6 +38,12 @@ CREATE TABLE users (
     bookmarks_public INTEGER DEFAULT 0,
     following_public INTEGER DEFAULT 0,
     followers_public INTEGER DEFAULT 0,
+    real_name   TEXT DEFAULT '',
+    class_name  TEXT DEFAULT '',
+    email_verified INTEGER DEFAULT 0,
+    school_email INTEGER DEFAULT 0,
+    identity_status TEXT DEFAULT 'legacy',
+    identity_key TEXT DEFAULT '',
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -194,4 +202,30 @@ CREATE TABLE post_pins (
     post_id     INTEGER NOT NULL UNIQUE,
     pinned_by   TEXT DEFAULT '',
     pinned_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE email_codes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    email       TEXT NOT NULL,
+    code_hash   TEXT NOT NULL,
+    purpose     TEXT DEFAULT 'register',
+    expires_at  REAL NOT NULL,
+    attempts    INTEGER DEFAULT 0,
+    used        INTEGER DEFAULT 0,
+    created_at  REAL NOT NULL
+);
+
+CREATE TABLE identity_requests (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,
+    username    TEXT NOT NULL,
+    real_name   TEXT DEFAULT '',
+    class_name  TEXT DEFAULT '',
+    email       TEXT DEFAULT '',
+    school_email INTEGER DEFAULT 0,
+    status      TEXT DEFAULT 'pending',
+    admin_note  TEXT DEFAULT '',
+    reviewer    TEXT DEFAULT '',
+    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    reviewed_at TIMESTAMP
 );
