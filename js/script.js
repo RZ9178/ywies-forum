@@ -833,7 +833,11 @@ function bindPostModal() {
     const richEditor = document.getElementById('postRichEditor');
     richEditor.addEventListener('input', function () {
         if (!richPlainText(this) && !this.querySelector('img')) this.innerHTML = '';
+        updateRichToolbarState();
     });
+    richEditor.addEventListener('keyup', updateRichToolbarState);
+    richEditor.addEventListener('mouseup', updateRichToolbarState);
+    document.addEventListener('selectionchange', updateRichToolbarState);
     document.getElementById('postContent').addEventListener('input', scheduleMarkdownPreview);
     document.getElementById('postContent').addEventListener('input', updatePostCounters);
     document.getElementById('postTitle').addEventListener('input', updatePostCounters);
@@ -987,6 +991,7 @@ function choosePublishBoard(board) {
         addPollOption('');
     }
     updatePostCounters();
+    updateRichToolbarState();
 }
 
 function updatePostCounters() {
@@ -1231,6 +1236,49 @@ function richPlainText(editor) {
     return String(editor.innerText || editor.textContent || '').trim();
 }
 
+function updateRichToolbarState() {
+    const editor = document.getElementById('postRichEditor');
+    const toolbar = document.getElementById('mdToolbar');
+    if (!editor || !toolbar || editor.hidden) return;
+    if (typeof document.queryCommandState !== 'function') return;
+    const selection = window.getSelection();
+    if (!selection || !selection.anchorNode || !editor.contains(selection.anchorNode)) return;
+    const is = function (cmd) {
+        try { return !!document.queryCommandState(cmd); } catch (e) { return false; }
+    };
+    let block = '';
+    try { block = String(document.queryCommandValue('formatBlock') || '').toLowerCase(); } catch (e) {}
+    let foreColor = '';
+    try { foreColor = String(document.queryCommandValue('foreColor') || ''); } catch (e) {}
+    const baseColor = window.getComputedStyle(editor).color;
+    const states = {
+        bold: is('bold'),
+        italic: is('italic'),
+        underline: is('underline'),
+        strike: is('strikeThrough'),
+        heading: block === 'h1' || block === 'h2' || block === 'h3' || block === 'h4',
+        quote: block === 'blockquote',
+        ul: is('insertUnorderedList'),
+        ol: is('insertOrderedList'),
+        alignLeft: is('justifyLeft'),
+        alignCenter: is('justifyCenter'),
+        alignRight: is('justifyRight'),
+        color: !!foreColor && foreColor !== baseColor
+    };
+    toolbar.querySelectorAll('[data-rich]').forEach(function (btn) {
+        const action = btn.getAttribute('data-rich');
+        if (action === 'undo' || action === 'redo') {
+            let enabled = true;
+            try { enabled = document.queryCommandEnabled(action); } catch (e) {}
+            btn.disabled = !enabled;
+            return;
+        }
+        const active = !!states[action];
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+}
+
 function runRichCommand(action) {
     const editor = document.getElementById('postRichEditor');
     if (!editor || editor.hidden) return;
@@ -1289,6 +1337,7 @@ function runRichCommand(action) {
     else if (action === 'undo') exec('undo');
     else if (action === 'redo') exec('redo');
     editor.focus();
+    updateRichToolbarState();
 }
 
 function insertMarkdown(action) {

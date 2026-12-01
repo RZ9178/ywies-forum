@@ -3148,3 +3148,67 @@ input[readonly] {
 .rich-editor ul, .rich-editor ol { margin: 6px 0; padding-left: 24px; }
 .rich-editor a { color: var(--accent); text-decoration: underline; }
 .rich-editor img { max-width: 100%; border-radius: 8px; }
+
+/* 富文本工具栏图标与选中态 */
+.rich-toolbar {
+    flex-wrap: nowrap;
+    gap: 1px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 4px 5px;
+}
+.rich-toolbar::-webkit-scrollbar { display: none; }
+.rich-toolbar button {
+    width: 30px;
+    min-width: 30px;
+    height: 30px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    color: #4b5563;
+    font-size: 14px;
+    transition: background .15s, color .15s;
+}
+.rich-toolbar button:hover { background: var(--bg); color: var(--accent); }
+.rich-toolbar button.active {
+    background: #2563eb;
+    color: #fff;
+}
+.rich-toolbar button.active:hover { background: #1d4ed8; color: #fff; }
+.rich-toolbar button:disabled { opacity: .35; cursor: default; }
+.rich-toolbar button:disabled:hover { background: transparent; color: #4b5563; }
+.rich-icon {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.rich-color {
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    font-weight: 800;
+    line-height: 1;
+}
+.rich-color > span {
+    width: 14px;
+    height: 3px;
+    margin-top: 1px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e, #3b82f6);
+}
+.rich-toolbar button.active .rich-color > span { background: #fff; }
+.rich-heading { font-weight: 800; font-size: 14px; }
+.rich-quote {
+    font-family: Georgia, serif;
+    font-size: 23px;
+    font-weight: 800;
+    line-height: 1;
+    transform: translateY(-2px);
+}

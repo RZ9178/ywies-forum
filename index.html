@@ -6,7 +6,7 @@
     <title>YWIES 论坛</title>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/misans@5.0.0/lib/Normal/MiSansVF.min.css" crossorigin="anonymous">
-    <link rel="stylesheet" href="style.css?v=20261201c">
+    <link rel="stylesheet" href="style.css?v=20261201d">
 </head>
 <body>
 
@@ -344,25 +344,26 @@
                             <span class="post-counter" id="postContentCounter" hidden>0/2000</span>
                         </div>
                         <div class="md-toolbar rich-toolbar" id="mdToolbar" hidden>
-                            <button type="button" data-rich="bold" title="加粗"><b>B</b></button>
-                            <button type="button" data-rich="italic" title="斜体"><i>I</i></button>
-                            <button type="button" data-rich="strike" title="删除线"><s>S</s></button>
-                            <button type="button" data-rich="underline" title="下划线"><u>U</u></button>
-                            <button type="button" data-rich="color" title="文字颜色">T</button>
+                            <button type="button" data-rich="bold" title="加粗" aria-label="加粗"><b>B</b></button>
+                            <button type="button" data-rich="italic" title="斜体" aria-label="斜体"><i>I</i></button>
+                            <button type="button" data-rich="strike" title="删除线" aria-label="删除线"><s>S</s></button>
+                            <button type="button" data-rich="underline" title="下划线" aria-label="下划线"><u>U</u></button>
+                            <button type="button" data-rich="color" title="文字颜色" aria-label="文字颜色"><span class="rich-color">T<span></span></span></button>
                             <span class="rich-sep"></span>
-                            <button type="button" data-rich="heading" title="小标题">H</button>
-                            <button type="button" data-rich="quote" title="引用">“</button>
-                            <button type="button" data-rich="link" title="链接">↗</button>
-                            <button type="button" data-rich="image" title="插入图片地址">▧</button>
+                            <button type="button" data-rich="heading" title="小标题" aria-label="小标题"><span class="rich-heading">H</span></button>
+                            <button type="button" data-rich="quote" title="引用" aria-label="引用"><span class="rich-quote">“</span></button>
+                            <button type="button" data-rich="link" title="链接" aria-label="链接"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1 0l2.1-2.1a5 5 0 0 0-7.1-7.1L11 4.9"/><path d="M14 11a5 5 0 0 0-7.1 0L4.8 13.1a5 5 0 0 0 7.1 7.1L13 19.1"/></svg></button>
+                            <button type="button" data-rich="image" title="插入图片地址" aria-label="插入图片地址"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></button>
                             <span class="rich-sep"></span>
-                            <button type="button" data-rich="ul" title="无序列表">•≡</button>
-                            <button type="button" data-rich="ol" title="有序列表">1.</button>
-                            <button type="button" data-rich="alignLeft" title="左对齐">≡</button>
-                            <button type="button" data-rich="alignCenter" title="居中">≡</button>
-                            <button type="button" data-rich="alignRight" title="右对齐">≡</button>
+                            <button type="button" data-rich="ul" title="无序列表" aria-label="无序列表"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.3" fill="currentColor" stroke="none"/><path d="M8 6h13M8 12h13M8 18h13"/></svg></button>
+                            <button type="button" data-rich="ol" title="有序列表" aria-label="有序列表"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h11M10 12h11M10 18h11"/><text x="2" y="8" font-size="5" fill="currentColor" stroke="none">1</text><text x="2" y="14" font-size="5" fill="currentColor" stroke="none">2</text><text x="2" y="20" font-size="5" fill="currentColor" stroke="none">3</text></svg></button>
+                            <button type="button" data-rich="alignLeft" title="左对齐" aria-label="左对齐"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 10h12M3 14h18M3 18h9"/></svg></button>
+                            <button type="button" data-rich="alignCenter" title="居中" aria-label="居中"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M6 10h12M3 14h18M7 18h10"/></svg></button>
+                            <button type="button" data-rich="alignRight" title="右对齐" aria-label="右对齐"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 10h12M3 14h18M12 18h9"/></svg></button>
                             <span class="rich-sep"></span>
-                            <button type="button" data-rich="undo" title="撤销">↶</button>
-                            <button type="button" data-rich="redo" title="重做">↷</button>
+                            <button type="button" data-rich="undo" title="撤销" aria-label="撤销"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-1"/></svg></button>
+                            <button type="button" data-rich="redo" title="重做" aria-label="重做"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h1"/></svg></button>
+                        </div>
                         </div>
                         <textarea id="postContent" rows="7" placeholder="想说点什么..." data-i18n-placeholder="postContentPlaceholder"></textarea>
                         <div class="rich-editor" id="postRichEditor" contenteditable="true" hidden data-placeholder="开始输入..."></div>
@@ -538,9 +539,9 @@
         </div>
     </div>
 
-    <script src="js/auth.js?v=20261201c"></script>
-    <script src="js/i18n.js?v=20261201c"></script>
-    <script src="js/chat.js?v=20261201c"></script>
-    <script src="js/script.js?v=20261201c"></script>
+    <script src="js/auth.js?v=20261201d"></script>
+    <script src="js/i18n.js?v=20261201d"></script>
+    <script src="js/chat.js?v=20261201d"></script>
+    <script src="js/script.js?v=20261201d"></script>
 </body>
 </html>
