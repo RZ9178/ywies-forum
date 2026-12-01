@@ -16,6 +16,7 @@
 
 import base64
 import hashlib
+import html as html_lib
 import io
 import json
 import os
@@ -28,6 +29,7 @@ import uuid
 from functools import wraps
 
 import bleach
+from bleach.css_sanitizer import CSSSanitizer
 import markdown as markdown_lib
 import psycopg2
 import psycopg2.extras
@@ -741,6 +743,37 @@ def _render_markdown(text):
     return cleaned
 
 
+_RICH_TAGS = [
+    "p", "br", "div", "span", "b", "strong", "i", "em", "u", "s", "strike",
+    "h1", "h2", "h3", "h4", "blockquote", "ul", "ol", "li", "a", "img",
+    "pre", "code",
+]
+_RICH_ATTRS = {
+    "*": ["style"],
+    "a": ["href", "title", "target", "rel"],
+    "img": ["src", "alt", "title"],
+}
+_RICH_CSS = CSSSanitizer(allowed_css_properties=["text-align", "color", "background-color"])
+
+
+def _render_rich(text):
+    return bleach.clean(
+        text or "",
+        tags=_RICH_TAGS,
+        attributes=_RICH_ATTRS,
+        protocols=["http", "https", "mailto"],
+        strip=True,
+        css_sanitizer=_RICH_CSS,
+    )
+
+
+def _plain_from_html(text):
+    value = re.sub(r"<br\s*/?>", "\n", text or "", flags=re.I)
+    value = re.sub(r"</(p|div|li|h[1-6]|blockquote)>", "\n", value, flags=re.I)
+    value = re.sub(r"<[^>]+>", "", value)
+    return html_lib.unescape(value).strip()
+
+
 def _row_to_dict(row, reply_count=None, liked=False, coined=False, viewer_admin=False):
     keys = row.keys()
     images = _parse_images(row["images"]) if "images" in keys else []
@@ -763,7 +796,7 @@ def _row_to_dict(row, reply_count=None, liked=False, coined=False, viewer_admin=
     return {
         "id": row["id"],
         "title": row["title"],
-        "content": row["content"],
+        "content": _plain_from_html(row["content"]) if (("format" in keys and row["format"] == "rich")) else row["content"],
         "author": row["author"],
         "author_avatar": (row["author_avatar"] if "author_avatar" in keys else "") or "",
         "tags": row["tags"] or "",
@@ -772,7 +805,11 @@ def _row_to_dict(row, reply_count=None, liked=False, coined=False, viewer_admin=
         "format": (row["format"] if "format" in keys else "plain") or "plain",
         "music_artist": (row["music_artist"] if "music_artist" in keys else "") or "",
         "music_url": (row["music_url"] if "music_url" in keys else "") or "",
-        "content_html": _render_markdown(row["content"]) if (("format" in keys and row["format"] == "markdown")) else "",
+        "content_html": (
+            _render_rich(row["content"]) if (("format" in keys and row["format"] == "rich"))
+            else _render_markdown(row["content"]) if (("format" in keys and row["format"] == "markdown"))
+            else ""
+        ),
         "image": cover,
         "images": images,
         "has_image": has_image,
@@ -971,7 +1008,7 @@ def create_post():
         kind = "poll" if requested_kind == "poll" else "post"
     if kind not in ("post", "poll", "note", "music"):
         kind = "post"
-    post_format = "markdown" if kind == "note" else "plain"
+    post_format = "rich" if (kind == "note" and data.get("format") == "rich") else ("markdown" if kind == "note" else "plain")
     music_artist = (data.get("music_artist") or "").strip()[:100]
     music_url = (data.get("music_url") or "").strip()
     raw_tags = (data.get("tags") or "").strip()
@@ -990,6 +1027,10 @@ def create_post():
             return jsonify({"error": "灌水帖正文最多 2000 个字符"}), 400
     if kind not in ("poll", "music") and not content:
         return jsonify({"error": "内容不能为空"}), 400
+    if post_format == "rich":
+        content = _render_rich(content)
+        if not _plain_from_html(content):
+            return jsonify({"error": "内容不能为空"}), 400
     if kind == "music":
         if not music_artist:
             return jsonify({"error": "请填写歌手"}), 400

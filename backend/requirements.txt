@@ -6,3 +6,4 @@ waitress>=3.0  # 生产 WSGI 服务器（替代 Flask 开发服务器）
 
 markdown>=3.6
 bleach>=6.2
+tinycss2>=1.2  # bleach 的 CSSSanitizer（富文本对齐/颜色）需要

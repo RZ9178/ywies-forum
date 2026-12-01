@@ -6,7 +6,7 @@
     <title>YWIES 论坛</title>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/misans@5.0.0/lib/Normal/MiSansVF.min.css" crossorigin="anonymous">
-    <link rel="stylesheet" href="style.css?v=20261201b">
+    <link rel="stylesheet" href="style.css?v=20261201c">
 </head>
 <body>
 
@@ -343,17 +343,29 @@
                             <label id="postContentLabel" data-i18n="postContentLabel">正文</label>
                             <span class="post-counter" id="postContentCounter" hidden>0/2000</span>
                         </div>
-                        <div class="md-toolbar" id="mdToolbar" hidden>
-                            <button type="button" data-md="bold" title="加粗">B</button>
-                            <button type="button" data-md="italic" title="斜体"><i>I</i></button>
-                            <button type="button" data-md="heading" title="标题">H</button>
-                            <button type="button" data-md="list" title="列表">≡</button>
-                            <button type="button" data-md="quote" title="引用">“</button>
-                            <button type="button" data-md="code" title="代码块">{ }</button>
-                            <button type="button" data-md="link" title="链接">↗</button>
-                            <button type="button" data-md="image" title="图片">▧</button>
+                        <div class="md-toolbar rich-toolbar" id="mdToolbar" hidden>
+                            <button type="button" data-rich="bold" title="加粗"><b>B</b></button>
+                            <button type="button" data-rich="italic" title="斜体"><i>I</i></button>
+                            <button type="button" data-rich="strike" title="删除线"><s>S</s></button>
+                            <button type="button" data-rich="underline" title="下划线"><u>U</u></button>
+                            <button type="button" data-rich="color" title="文字颜色">T</button>
+                            <span class="rich-sep"></span>
+                            <button type="button" data-rich="heading" title="小标题">H</button>
+                            <button type="button" data-rich="quote" title="引用">“</button>
+                            <button type="button" data-rich="link" title="链接">↗</button>
+                            <button type="button" data-rich="image" title="插入图片地址">▧</button>
+                            <span class="rich-sep"></span>
+                            <button type="button" data-rich="ul" title="无序列表">•≡</button>
+                            <button type="button" data-rich="ol" title="有序列表">1.</button>
+                            <button type="button" data-rich="alignLeft" title="左对齐">≡</button>
+                            <button type="button" data-rich="alignCenter" title="居中">≡</button>
+                            <button type="button" data-rich="alignRight" title="右对齐">≡</button>
+                            <span class="rich-sep"></span>
+                            <button type="button" data-rich="undo" title="撤销">↶</button>
+                            <button type="button" data-rich="redo" title="重做">↷</button>
                         </div>
                         <textarea id="postContent" rows="7" placeholder="想说点什么..." data-i18n-placeholder="postContentPlaceholder"></textarea>
+                        <div class="rich-editor" id="postRichEditor" contenteditable="true" hidden data-placeholder="开始输入..."></div>
                         <div class="md-preview" id="mdPreview" hidden></div>
                         <div class="md-editor-foot">
                             <span class="md-hint" id="mdHint" hidden data-i18n="mdHint">支持 Markdown：标题、加粗、列表、代码块、图片链接</span>
@@ -526,9 +538,9 @@
         </div>
     </div>
 
-    <script src="js/auth.js?v=20261201b"></script>
-    <script src="js/i18n.js?v=20261201b"></script>
-    <script src="js/chat.js?v=20261201b"></script>
-    <script src="js/script.js?v=20261201b"></script>
+    <script src="js/auth.js?v=20261201c"></script>
+    <script src="js/i18n.js?v=20261201c"></script>
+    <script src="js/chat.js?v=20261201c"></script>
+    <script src="js/script.js?v=20261201c"></script>
 </body>
 </html>

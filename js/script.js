@@ -818,18 +818,22 @@ function bindPostModal() {
     });
     const mdToolbar = document.getElementById('mdToolbar');
     if (mdToolbar) {
-        // 防止点击工具栏时 textarea 失焦、选区被浏览器重置
+        // 防止点击工具栏时编辑器失焦、选区被浏览器重置
         mdToolbar.addEventListener('mousedown', function (e) {
-            if (e.target.closest('[data-md]')) e.preventDefault();
+            if (e.target.closest('[data-rich]')) e.preventDefault();
         });
         mdToolbar.addEventListener('click', function (e) {
-            const btn = e.target.closest('[data-md]');
+            const btn = e.target.closest('[data-rich]');
             if (!btn) return;
             e.preventDefault();
-            insertMarkdown(btn.getAttribute('data-md'));
+            runRichCommand(btn.getAttribute('data-rich'));
         });
     }
     document.getElementById('mdPreviewBtn').addEventListener('click', toggleMarkdownPreview);
+    const richEditor = document.getElementById('postRichEditor');
+    richEditor.addEventListener('input', function () {
+        if (!richPlainText(this) && !this.querySelector('img')) this.innerHTML = '';
+    });
     document.getElementById('postContent').addEventListener('input', scheduleMarkdownPreview);
     document.getElementById('postContent').addEventListener('input', updatePostCounters);
     document.getElementById('postTitle').addEventListener('input', updatePostCounters);
@@ -852,6 +856,7 @@ function openPostModal() {
     }
     document.getElementById('postTitle').value = '';
     document.getElementById('postContent').value = '';
+    document.getElementById('postRichEditor').innerHTML = '';
     document.getElementById('musicArtist').value = '';
     document.getElementById('musicUrl').value = '';
     document.getElementById('postImage').value = '';
@@ -932,11 +937,11 @@ function choosePublishBoard(board) {
     mdPreviewActive = false;
     clearTimeout(mdPreviewTimer);
     document.getElementById('mdPreview').hidden = true;
-    document.getElementById('postContent').hidden = false;
-    document.getElementById('mdPreviewBtn').textContent = T('mdPreview');
+    document.getElementById('mdPreviewBtn').hidden = true;
+    document.getElementById('mdHint').hidden = true;
     document.getElementById('mdToolbar').hidden = !isNote;
-    document.getElementById('mdPreviewBtn').hidden = !isNote;
-    document.getElementById('mdHint').hidden = !isNote;
+    document.getElementById('postRichEditor').hidden = !isNote;
+    document.getElementById('postContent').hidden = isNote;
     document.getElementById('musicFields').hidden = !isMusic;
     document.getElementById('postContent').rows = isNote ? 9 : 5;
 
@@ -1221,6 +1226,71 @@ function setMarkdownEditing() {
     document.getElementById('mdPreviewBtn').textContent = T('mdPreview');
 }
 
+function richPlainText(editor) {
+    if (!editor) return '';
+    return String(editor.innerText || editor.textContent || '').trim();
+}
+
+function runRichCommand(action) {
+    const editor = document.getElementById('postRichEditor');
+    if (!editor || editor.hidden) return;
+    editor.focus();
+    const selection = window.getSelection();
+    if (!selection) return;
+    if (!selection.rangeCount || !editor.contains(selection.anchorNode)) {
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        range.collapse(false);
+        selection.removeAllRanges();
+        selection.addRange(range);
+    }
+    const empty = !richPlainText(editor) && !editor.querySelector('img');
+    if (empty && ['undo', 'redo', 'link', 'image'].indexOf(action) === -1) {
+        editor.innerHTML = '<p><br></p>';
+        const range = document.createRange();
+        range.selectNodeContents(editor.querySelector('p'));
+        range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+    }
+    const exec = function (command, value) {
+        try { document.execCommand(command, false, value || null); } catch (e) {}
+    };
+    if (action === 'bold') exec('bold');
+    else if (action === 'italic') exec('italic');
+    else if (action === 'underline') exec('underline');
+    else if (action === 'strike') exec('strikeThrough');
+    else if (action === 'color') {
+        const color = prompt('文字颜色（例如 #c6dd4e）', '#c6dd4e');
+        if (color) exec('foreColor', color);
+    } else if (action === 'heading') {
+        const current = String(document.queryCommandValue('formatBlock') || '').toLowerCase();
+        exec('formatBlock', current === 'h2' ? 'p' : 'h2');
+    } else if (action === 'quote') {
+        const current = String(document.queryCommandValue('formatBlock') || '').toLowerCase();
+        exec('formatBlock', current === 'blockquote' ? 'p' : 'blockquote');
+    } else if (action === 'link') {
+        const url = prompt('链接地址（https://...）');
+        if (url && /^https?:\/\//i.test(url.trim())) {
+            if (!editor.innerText.trim()) {
+                editor.innerHTML = '<a href="' + escapeHtml(url.trim()) + '">链接文字</a>';
+            } else {
+                exec('createLink', url.trim());
+            }
+        }
+    } else if (action === 'image') {
+        const url = prompt('图片地址（https://...）');
+        if (url && /^https?:\/\//i.test(url.trim())) exec('insertImage', url.trim());
+    } else if (action === 'ul') exec('insertUnorderedList');
+    else if (action === 'ol') exec('insertOrderedList');
+    else if (action === 'alignLeft') exec('justifyLeft');
+    else if (action === 'alignCenter') exec('justifyCenter');
+    else if (action === 'alignRight') exec('justifyRight');
+    else if (action === 'undo') exec('undo');
+    else if (action === 'redo') exec('redo');
+    editor.focus();
+}
+
 function insertMarkdown(action) {
     const ta = document.getElementById('postContent');
     if (!ta) return;
@@ -1343,12 +1413,14 @@ function copyToClipboard(text) {
 
 async function submitPost() {
     const title = document.getElementById('postTitle').value.trim();
-    const content = document.getElementById('postContent').value.trim();
     const isPoll = publishBoard === 'poll';
     const isNote = publishBoard === 'study' || publishBoard === 'share';
     const isMusic = publishBoard === 'music';
+    const richEditor = document.getElementById('postRichEditor');
+    const content = isNote ? richEditor.innerHTML.trim() : document.getElementById('postContent').value.trim();
+    const plainContent = isNote ? richPlainText(richEditor) : content;
     if (!title) { alert(T('enterTitle')); return; }
-    if (isNote && !content) { alert(T('enterContent')); return; }
+    if (isNote && !plainContent) { alert(T('enterContent')); return; }
     if (!isPoll && !isNote && !isMusic && !content) { alert(T('enterContent')); return; }
     if (publishBoard === 'general') {
         if (Array.from(title).length > 50) { alert(T('generalTitleOver')); return; }
@@ -1379,6 +1451,7 @@ async function submitPost() {
         const body = {
             title: title,
             content: content,
+            format: isNote ? 'rich' : 'plain',
             board: publishBoard,
             kind: isPoll ? 'poll' : (isNote ? 'note' : (isMusic ? 'music' : 'post')),
             tags: isPoll ? '' : selectedTags.join(','),
@@ -1995,7 +2068,7 @@ function renderDetail() {
         });
     }
     const contentBox = document.getElementById('detailContent');
-    contentBox.innerHTML = (p.format === 'markdown' && p.content_html)
+    contentBox.innerHTML = ((p.format === 'markdown' || p.format === 'rich') && p.content_html)
         ? p.content_html
         : linkify(p.content || '');
     attachCodeCopy(contentBox);
