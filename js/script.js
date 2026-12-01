@@ -16,6 +16,7 @@ let triplePressState = null;
 let tripleToastTimer = null;
 let detailReturnScrollY = null;
 let commentMenuTarget = null;
+let savedRichRange = null;
 let scrollRestoreTarget = null;
 let scrollRestoreDeadline = 0;
 let currentTag = '';
@@ -830,6 +831,7 @@ function bindPostModal() {
         });
     }
     document.getElementById('mdPreviewBtn').addEventListener('click', toggleMarkdownPreview);
+    bindRichColorPicker();
     const richEditor = document.getElementById('postRichEditor');
     richEditor.addEventListener('input', function () {
         if (!richPlainText(this) && !this.querySelector('img')) this.innerHTML = '';
@@ -861,6 +863,7 @@ function openPostModal() {
     document.getElementById('postTitle').value = '';
     document.getElementById('postContent').value = '';
     document.getElementById('postRichEditor').innerHTML = '';
+    closeRichColorPicker();
     document.getElementById('musicArtist').value = '';
     document.getElementById('musicUrl').value = '';
     document.getElementById('postImage').value = '';
@@ -938,6 +941,7 @@ function choosePublishBoard(board) {
     const isMusic = publishBoard === 'music';
     const isGeneral = publishBoard === 'general';
 
+    closeRichColorPicker();
     mdPreviewActive = false;
     clearTimeout(mdPreviewTimer);
     document.getElementById('mdPreview').hidden = true;
@@ -1279,6 +1283,122 @@ function updateRichToolbarState() {
     });
 }
 
+function saveRichSelection(editor) {
+    const selection = window.getSelection();
+    if (selection && selection.rangeCount && editor.contains(selection.anchorNode)) {
+        savedRichRange = selection.getRangeAt(0).cloneRange();
+    }
+}
+
+function restoreRichSelection(editor) {
+    const selection = window.getSelection();
+    if (savedRichRange && selection) {
+        selection.removeAllRanges();
+        selection.addRange(savedRichRange);
+    }
+    editor.focus();
+}
+
+function rgbToHex(value) {
+    const m = String(value || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+    if (!m) return /^#[0-9a-f]{3,6}$/i.test(value || '') ? value : '';
+    return '#' + [m[1], m[2], m[3]].map(function (n) {
+        return ('0' + Number(n).toString(16)).slice(-2);
+    }).join('');
+}
+
+function closeRichColorPicker() {
+    const pop = document.getElementById('richColorPop');
+    if (pop) pop.hidden = true;
+}
+
+function openRichColorPicker() {
+    const pop = document.getElementById('richColorPop');
+    const button = document.querySelector('[data-rich="color"]');
+    const editor = document.getElementById('postRichEditor');
+    if (!pop || !button || !editor) return;
+    let current = '';
+    try { current = String(document.queryCommandValue('foreColor') || ''); } catch (e) {}
+    const hex = rgbToHex(current) || '#c6dd4e';
+    document.getElementById('richColorNative').value = hex.length === 7 ? hex : '#c6dd4e';
+    document.getElementById('richColorHex').value = hex;
+    pop.hidden = false;
+    pop.style.visibility = 'hidden';
+    const rect = button.getBoundingClientRect();
+    const width = pop.offsetWidth;
+    const height = pop.offsetHeight;
+    let left = rect.left;
+    left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+    let top = rect.bottom + 6;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+    pop.style.left = left + 'px';
+    pop.style.top = top + 'px';
+    pop.style.visibility = '';
+}
+
+function applyRichColor(color) {
+    const editor = document.getElementById('postRichEditor');
+    if (!editor) return;
+    restoreRichSelection(editor);
+    try { document.execCommand('foreColor', false, color); } catch (e) {}
+    closeRichColorPicker();
+    updateRichToolbarState();
+}
+
+function bindRichColorPicker() {
+    const pop = document.getElementById('richColorPop');
+    if (!pop) return;
+    document.querySelectorAll('#richColorPop [data-color]').forEach(function (btn) {
+        btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        btn.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            applyRichColor(this.getAttribute('data-color'));
+        });
+    });
+    const native = document.getElementById('richColorNative');
+    const hex = document.getElementById('richColorHex');
+    native.addEventListener('input', function () {
+        hex.value = native.value;
+    });
+    native.addEventListener('change', function () {
+        applyRichColor(native.value);
+    });
+    function applyHex() {
+        let value = hex.value.trim();
+        if (/^#[0-9a-f]{3}$/i.test(value)) {
+            value = '#' + value[1] + value[1] + value[2] + value[2] + value[3] + value[3];
+        }
+        if (!/^#[0-9a-f]{6}$/i.test(value)) {
+            alert('请输入 #RRGGBB 格式的颜色');
+            return;
+        }
+        native.value = value;
+        applyRichColor(value);
+    }
+    document.getElementById('richColorApply').addEventListener('click', function (e) {
+        e.preventDefault();
+        applyHex();
+    });
+    hex.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); applyHex(); }
+    });
+    document.getElementById('richColorDefault').addEventListener('click', function (e) {
+        e.preventDefault();
+        const editor = document.getElementById('postRichEditor');
+        applyRichColor(window.getComputedStyle(editor).color);
+    });
+    document.addEventListener('click', function (e) {
+        if (pop.hidden) return;
+        if (pop.contains(e.target) || e.target.closest('[data-rich="color"]')) return;
+        closeRichColorPicker();
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closeRichColorPicker();
+    });
+    window.addEventListener('scroll', closeRichColorPicker, { passive: true, capture: true });
+}
+
 function runRichCommand(action) {
     const editor = document.getElementById('postRichEditor');
     if (!editor || editor.hidden) return;
@@ -1293,7 +1413,7 @@ function runRichCommand(action) {
         selection.addRange(range);
     }
     const empty = !richPlainText(editor) && !editor.querySelector('img');
-    if (empty && ['undo', 'redo', 'link', 'image'].indexOf(action) === -1) {
+    if (empty && ['undo', 'redo', 'link'].indexOf(action) === -1) {
         editor.innerHTML = '<p><br></p>';
         const range = document.createRange();
         range.selectNodeContents(editor.querySelector('p'));
@@ -1309,8 +1429,9 @@ function runRichCommand(action) {
     else if (action === 'underline') exec('underline');
     else if (action === 'strike') exec('strikeThrough');
     else if (action === 'color') {
-        const color = prompt('文字颜色（例如 #c6dd4e）', '#c6dd4e');
-        if (color) exec('foreColor', color);
+        saveRichSelection(editor);
+        openRichColorPicker();
+        return;
     } else if (action === 'heading') {
         const current = String(document.queryCommandValue('formatBlock') || '').toLowerCase();
         exec('formatBlock', current === 'h2' ? 'p' : 'h2');
@@ -1326,9 +1447,6 @@ function runRichCommand(action) {
                 exec('createLink', url.trim());
             }
         }
-    } else if (action === 'image') {
-        const url = prompt('图片地址（https://...）');
-        if (url && /^https?:\/\//i.test(url.trim())) exec('insertImage', url.trim());
     } else if (action === 'ul') exec('insertUnorderedList');
     else if (action === 'ol') exec('insertOrderedList');
     else if (action === 'alignLeft') exec('justifyLeft');

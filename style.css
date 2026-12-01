@@ -3212,3 +3212,96 @@ input[readonly] {
     line-height: 1;
     transform: translateY(-2px);
 }
+
+/* 富文本颜色选择器 */
+.rich-color-pop {
+    position: fixed;
+    z-index: 460;
+    width: 248px;
+    padding: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 10px 32px var(--shadow-dialog);
+}
+.rich-color-pop[hidden] { display: none; }
+.rich-color-title {
+    margin-bottom: 9px;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 700;
+}
+.rich-color-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 7px;
+}
+.rich-color-grid button {
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, .12);
+    background: var(--swatch);
+    transition: transform .12s, box-shadow .12s;
+}
+.rich-color-grid button:hover {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--accent);
+}
+.rich-color-custom {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 11px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+}
+.rich-color-native-wrap {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    cursor: pointer;
+}
+.rich-color-native-wrap input[type="color"] {
+    width: 150%;
+    height: 150%;
+    margin: -25%;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+}
+.rich-color-hex {
+    width: 82px;
+    min-width: 0;
+    padding: 6px 7px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-elev);
+    color: var(--text);
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.rich-color-apply {
+    margin-left: auto;
+    padding: 6px 10px;
+    border-radius: 6px;
+    background: #2563eb;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+}
+.rich-color-default {
+    display: block;
+    width: 100%;
+    margin-top: 8px;
+    padding: 6px;
+    border-radius: 6px;
+    color: var(--text-dim);
+    font-size: 11px;
+    text-align: center;
+}
+.rich-color-default:hover { color: var(--accent); background: var(--bg-hover); }

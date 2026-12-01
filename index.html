@@ -6,7 +6,7 @@
     <title>YWIES 论坛</title>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/misans@5.0.0/lib/Normal/MiSansVF.min.css" crossorigin="anonymous">
-    <link rel="stylesheet" href="style.css?v=20261201d">
+    <link rel="stylesheet" href="style.css?v=20261201e">
 </head>
 <body>
 
@@ -353,7 +353,6 @@
                             <button type="button" data-rich="heading" title="小标题" aria-label="小标题"><span class="rich-heading">H</span></button>
                             <button type="button" data-rich="quote" title="引用" aria-label="引用"><span class="rich-quote">“</span></button>
                             <button type="button" data-rich="link" title="链接" aria-label="链接"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1 0l2.1-2.1a5 5 0 0 0-7.1-7.1L11 4.9"/><path d="M14 11a5 5 0 0 0-7.1 0L4.8 13.1a5 5 0 0 0 7.1 7.1L13 19.1"/></svg></button>
-                            <button type="button" data-rich="image" title="插入图片地址" aria-label="插入图片地址"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></button>
                             <span class="rich-sep"></span>
                             <button type="button" data-rich="ul" title="无序列表" aria-label="无序列表"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="4" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="4" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="4" cy="18" r="1.3" fill="currentColor" stroke="none"/><path d="M8 6h13M8 12h13M8 18h13"/></svg></button>
                             <button type="button" data-rich="ol" title="有序列表" aria-label="有序列表"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h11M10 12h11M10 18h11"/><text x="2" y="8" font-size="5" fill="currentColor" stroke="none">1</text><text x="2" y="14" font-size="5" fill="currentColor" stroke="none">2</text><text x="2" y="20" font-size="5" fill="currentColor" stroke="none">3</text></svg></button>
@@ -364,6 +363,37 @@
                             <button type="button" data-rich="undo" title="撤销" aria-label="撤销"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-1"/></svg></button>
                             <button type="button" data-rich="redo" title="重做" aria-label="重做"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h1"/></svg></button>
                         </div>
+                        </div>
+                        <div class="rich-color-pop" id="richColorPop" hidden>
+                            <div class="rich-color-title">文字颜色</div>
+                            <div class="rich-color-grid">
+                                <button type="button" data-color="#111827" style="--swatch:#111827" title="深灰"></button>
+                                <button type="button" data-color="#6b7280" style="--swatch:#6b7280" title="灰色"></button>
+                                <button type="button" data-color="#ef4444" style="--swatch:#ef4444" title="红色"></button>
+                                <button type="button" data-color="#f97316" style="--swatch:#f97316" title="橙色"></button>
+                                <button type="button" data-color="#f59e0b" style="--swatch:#f59e0b" title="琥珀"></button>
+                                <button type="button" data-color="#eab308" style="--swatch:#eab308" title="黄色"></button>
+                                <button type="button" data-color="#84cc16" style="--swatch:#84cc16" title="青柠"></button>
+                                <button type="button" data-color="#22c55e" style="--swatch:#22c55e" title="绿色"></button>
+                                <button type="button" data-color="#14b8a6" style="--swatch:#14b8a6" title="青绿"></button>
+                                <button type="button" data-color="#06b6d4" style="--swatch:#06b6d4" title="青色"></button>
+                                <button type="button" data-color="#0ea5e9" style="--swatch:#0ea5e9" title="天蓝"></button>
+                                <button type="button" data-color="#3b82f6" style="--swatch:#3b82f6" title="蓝色"></button>
+                                <button type="button" data-color="#6366f1" style="--swatch:#6366f1" title="靛蓝"></button>
+                                <button type="button" data-color="#8b5cf6" style="--swatch:#8b5cf6" title="紫色"></button>
+                                <button type="button" data-color="#d946ef" style="--swatch:#d946ef" title="洋红"></button>
+                                <button type="button" data-color="#ec4899" style="--swatch:#ec4899" title="粉色"></button>
+                                <button type="button" data-color="#f43f5e" style="--swatch:#f43f5e" title="玫红"></button>
+                                <button type="button" data-color="#c6dd4e" style="--swatch:#c6dd4e" title="YWIES 青柠"></button>
+                            </div>
+                            <div class="rich-color-custom">
+                                <label class="rich-color-native-wrap" title="打开系统调色板">
+                                    <input type="color" id="richColorNative" value="#c6dd4e">
+                                </label>
+                                <input type="text" id="richColorHex" class="rich-color-hex" maxlength="7" value="#c6dd4e" aria-label="十六进制颜色">
+                                <button type="button" class="rich-color-apply" id="richColorApply">应用</button>
+                            </div>
+                            <button type="button" class="rich-color-default" id="richColorDefault">恢复默认颜色</button>
                         </div>
                         <textarea id="postContent" rows="7" placeholder="想说点什么..." data-i18n-placeholder="postContentPlaceholder"></textarea>
                         <div class="rich-editor" id="postRichEditor" contenteditable="true" hidden data-placeholder="开始输入..."></div>
@@ -539,9 +569,9 @@
         </div>
     </div>
 
-    <script src="js/auth.js?v=20261201d"></script>
-    <script src="js/i18n.js?v=20261201d"></script>
-    <script src="js/chat.js?v=20261201d"></script>
-    <script src="js/script.js?v=20261201d"></script>
+    <script src="js/auth.js?v=20261201e"></script>
+    <script src="js/i18n.js?v=20261201e"></script>
+    <script src="js/chat.js?v=20261201e"></script>
+    <script src="js/script.js?v=20261201e"></script>
 </body>
 </html>
