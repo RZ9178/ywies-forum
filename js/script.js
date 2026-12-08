@@ -1871,6 +1871,53 @@ async function performTriple() {
     }
 }
 
+function detectTranslationLanguage(text) {
+    const cjk = (String(text || '').match(/[\u3400-\u9fff]/g) || []).length;
+    const words = (String(text || '').match(/[A-Za-z]+/g) || []).length;
+    return cjk >= words * 2.2 ? 'zh' : 'en';
+}
+
+async function translateTextClient(text, source, target) {
+    let rest = String(text || '').trim();
+    if (!rest) return '';
+    const parts = [];
+    while (rest) {
+        let piece;
+        if (rest.length <= 180) {
+            piece = rest;
+            rest = '';
+        } else {
+            let cut = rest.lastIndexOf('\n', 180);
+            if (cut < 60) cut = Math.max(rest.lastIndexOf('。', 180), rest.lastIndexOf('. ', 180));
+            if (cut < 60) cut = 180;
+            piece = rest.slice(0, cut);
+            rest = rest.slice(cut);
+        }
+        piece = piece.trim();
+        if (!piece) continue;
+        const langpair = source === 'zh' ? 'zh-CN|en' : 'en|zh-CN';
+        const res = await fetch('https://api.mymemory.translated.net/get?q=' +
+            encodeURIComponent(piece) + '&langpair=' + encodeURIComponent(langpair));
+        if (!res.ok) throw new Error('translation failed');
+        const data = await res.json();
+        const translated = ((data.responseData || {}).translatedText || '').trim();
+        if (!translated || translated.toUpperCase().indexOf('MYMEMORY WARNING') !== -1) {
+            throw new Error('translation failed');
+        }
+        parts.push(translated);
+    }
+    return parts.join('\n\n');
+}
+
+async function translatePostClient(post) {
+    const sample = ((post.title || '') + '\n' + (post.content || '') + '\n' + (post.content || '')).slice(0, 8000);
+    const source = detectTranslationLanguage(sample);
+    const target = source === 'zh' ? 'en' : 'zh';
+    const title = await translateTextClient(post.title || '', source, target);
+    const content = await translateTextClient(post.content || '', source, target);
+    return { source_lang: source, target_lang: target, title: title, content: content, provider: 'MyMemory-browser' };
+}
+
 async function togglePostTranslation() {
     if (!currentPost) return;
     const btn = document.getElementById('detailTranslateBtn');
@@ -1889,9 +1936,16 @@ async function togglePostTranslation() {
     btn.disabled = true;
     btn.textContent = T('translating');
     try {
-        const res = await Auth.post(API + '/' + currentPost.id + '/translate', {});
-        const data = await res.json().catch(function () { return {}; });
-        if (!res.ok) throw new Error(data.error || T('translationFailed'));
+        let data = null;
+        try {
+            const res = await Auth.post(API + '/' + currentPost.id + '/translate', {});
+            const payload = await res.json().catch(function () { return {}; });
+            if (!res.ok) throw new Error(payload.error || T('translationFailed'));
+            data = payload;
+        } catch (serverError) {
+            // Render 的共享出口可能被 MyMemory 限流，浏览器再直连一次
+            data = await translatePostClient(currentPost);
+        }
         postTranslation = data;
         const title = document.getElementById('detailTranslationTitle');
         const text = document.getElementById('detailTranslationText');
