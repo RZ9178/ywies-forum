@@ -1259,6 +1259,40 @@ def _translate_chunks(text, source, target):
     return "\n\n".join(pieces)
 
 
+@app.route("/api/posts/<int:post_id>/comments/<int:cid>/translate", methods=["POST"])
+def translate_comment(post_id, cid):
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT content FROM comments WHERE id=? AND post_id=?", (cid, post_id)
+        ).fetchone()
+        if not row:
+            return jsonify({"error": "评论不存在"}), 404
+        content = (row["content"] or "").strip()
+        if not content:
+            return jsonify({"error": "这条评论没有可翻译的文字"}), 400
+        source = _detect_post_language(content)
+        target = "en" if source == "zh" else "zh"
+        cache_key = ("comment", cid, source, target, len(content))
+        cached = _TRANSLATE_CACHE.get(cache_key)
+        if cached:
+            return jsonify(cached)
+        try:
+            translated = _translate_chunks(content, source, target)
+        except RuntimeError:
+            return jsonify({"error": "翻译服务暂时不可用，请稍后再试"}), 502
+        result = {
+            "source_lang": source,
+            "target_lang": target,
+            "content": translated,
+            "provider": "MyMemory",
+        }
+        _TRANSLATE_CACHE[cache_key] = result
+        return jsonify(result)
+    finally:
+        conn.close()
+
+
 @app.route("/api/posts/<int:post_id>/translate", methods=["POST"])
 def translate_post(post_id):
     conn = get_db()

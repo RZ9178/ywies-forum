@@ -2585,6 +2585,7 @@ function commentHtml(c, opts) {
         '</div>' +
         (c.content ? '<div class="comment-text">' + linkify(c.content) + '</div>' : '') +
         imagesHtml +
+        '<div class="comment-translation" hidden></div>' +
         '<div class="comment-actions">' +
             '<button type="button" class="comment-action comment-like' + (liked ? ' active' : '') + '" data-cid="' + c.id + '" title="' + T('like') + '">' +
                 '<svg class="icon icon-heart" aria-hidden="true"><use href="#i-like"></use></svg><span>' + (c.likes || 0) + '</span>' +
@@ -2674,12 +2675,15 @@ function openCommentMenu(button, cid) {
     const del = menu.querySelector('[data-comment-action="delete"]');
     const pin = menu.querySelector('[data-comment-action="pin"]');
     const report = menu.querySelector('[data-comment-action="report"]');
-    if (!del || !pin || !report) return;
+    const translate = menu.querySelector('[data-comment-action="translate"]');
+    if (!del || !pin || !report || !translate) return;
     del.hidden = !canDelete;
     pin.hidden = !canPin;
     pin.textContent = c.pinned ? T('unpinComment') : T('pinComment');
     report.hidden = !canReport;
-    if (!canDelete && !canPin && !canReport) return;
+    translate.hidden = !String(c.content || '').trim();
+    translate.textContent = c.translation ? T('showCommentOriginal') : T('translateComment');
+    if (!canDelete && !canPin && !canReport && translate.hidden) return;
     commentMenuTarget = { cid: cid };
     menu.hidden = false;
     menu.style.visibility = 'hidden';
@@ -2693,6 +2697,49 @@ function openCommentMenu(button, cid) {
     menu.style.left = left + 'px';
     menu.style.top = top + 'px';
     menu.style.visibility = '';
+}
+
+async function translateComment(cid) {
+    const c = allComments.find(function (x) { return x.id === cid; });
+    if (!c || !String(c.content || '').trim() || !currentPost) return;
+    const item = document.querySelector('#commentsList .comment-item[data-cid="' + cid + '"]');
+    if (!item) return;
+    const box = item.querySelector('.comment-translation');
+    const textEl = item.querySelector('.comment-text');
+    if (!box) return;
+    if (c.translation) {
+        c.translationVisible = !c.translationVisible;
+        box.hidden = !c.translationVisible;
+        if (textEl) textEl.hidden = !!c.translationVisible;
+        return;
+    }
+    try {
+        let data = null;
+        try {
+            const res = await Auth.post(API + '/' + currentPost.id + '/comments/' + cid + '/translate', {});
+            const payload = await res.json().catch(function () { return {}; });
+            if (!res.ok) throw new Error(payload.error || T('translationFailed'));
+            data = payload;
+        } catch (serverError) {
+            const source = detectTranslationLanguage(c.content);
+            const target = source === 'zh' ? 'en' : 'zh';
+            data = {
+                source_lang: source,
+                target_lang: target,
+                content: await translateTextClient(c.content, source, target)
+            };
+        }
+        c.translation = data;
+        c.translationVisible = true;
+        box.innerHTML = '<div class="comment-translation-meta"></div><div class="comment-translation-text"></div>';
+        box.querySelector('.comment-translation-meta').textContent =
+            data.target_lang === 'en' ? T('translatedToEnglish') : T('translatedToChinese');
+        box.querySelector('.comment-translation-text').textContent = data.content || '';
+        box.hidden = false;
+        if (textEl) textEl.hidden = true;
+    } catch (e) {
+        alert(e.message || T('translationFailed'));
+    }
 }
 
 async function deleteCommentById(cid) {
@@ -2739,6 +2786,7 @@ function bindCommentMenu() {
             if (action === 'delete') deleteCommentById(cid);
             else if (action === 'pin') toggleCommentPin(cid);
             else if (action === 'report') alert(T('reportSoon'));
+            else if (action === 'translate') translateComment(cid);
         });
     });
     document.addEventListener('click', function (e) {

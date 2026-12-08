@@ -3498,3 +3498,25 @@ input[readonly] {
     text-align: center;
 }
 .msg-row { position: relative; }
+
+/* 评论翻译 */
+.comment-translation {
+    margin-top: 7px;
+    padding: 8px 10px;
+    border-left: 3px solid var(--accent);
+    border-radius: 0 7px 7px 0;
+    background: var(--bg-elev);
+}
+.comment-translation[hidden] { display: none; }
+.comment-translation-meta {
+    margin-bottom: 4px;
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 700;
+}
+.comment-translation-text {
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+}

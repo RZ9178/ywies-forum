@@ -232,6 +232,8 @@
         messageRecallFailed: { zh: '撤回失败', en: 'Failed to recall' },
         messageDeleteFailed: { zh: '删除失败', en: 'Failed to delete' },
         translatePost: { zh: '翻译帖子', en: 'Translate post' },
+        translateComment: { zh: '翻译', en: 'Translate' },
+        showCommentOriginal: { zh: '显示原文', en: 'Show original' },
         showOriginal: { zh: '显示原文', en: 'Show original' },
         translating: { zh: '翻译中...', en: 'Translating...' },
         translatedToEnglish: { zh: '已翻译为英文', en: 'Translated to English' },
