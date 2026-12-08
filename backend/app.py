@@ -685,6 +685,22 @@ def _claim_daily_coins(conn, user_id):
     return (row["coins"] if row and row["coins"] is not None else coins)
 
 
+def _db_epoch(value):
+    if value is None:
+        return 0
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        text = str(value).strip().replace("Z", "+00:00")
+        try:
+            dt = datetime.fromisoformat(text)
+        except ValueError:
+            return 0
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt.replace(tzinfo=timezone.utc).timestamp()
+
+
 def _fmt_time(value):
     """把数据库时间统一成 'YYYY-MM-DD HH:MM:SS'（UTC）。
     PostgreSQL 返回 datetime 对象（Flask 会序列化成英文 HTTP 日期），
@@ -2264,9 +2280,12 @@ def message_inbox():
     conn = get_db()
     try:
         rows = conn.execute(
-            "SELECT id, sender, receiver, content, image_url, is_read, created_at FROM messages "
-            "WHERE sender=? OR receiver=? ORDER BY id DESC LIMIT 500",
-            (me, me),
+            "SELECT m.id, m.sender, m.receiver, m.content, m.image_url, m.recalled, m.recalled_at, "
+            "m.is_read, m.created_at FROM messages m "
+            "WHERE (m.sender=? OR m.receiver=?) AND NOT EXISTS "
+            "(SELECT 1 FROM message_deletions d WHERE d.message_id=m.id AND d.username=?) "
+            "ORDER BY m.id DESC LIMIT 500",
+            (me, me, me),
         ).fetchall()
     finally:
         conn.close()
@@ -2277,7 +2296,7 @@ def message_inbox():
         if peer not in conversations:
             conversations[peer] = {
                 "peer": peer,
-                "last": r["content"] or ("[图片]" if (r["image_url"] or "") else ""),
+                "last": ("[撤回]" if (r["recalled"] or 0) else (r["content"] or ("[图片]" if (r["image_url"] or "") else ""))),
                 **_time_fields(r["created_at"], viewer_admin, key="time"),
                 "unread": 0,
             }
@@ -2299,21 +2318,32 @@ def message_thread(username):
         if not peer:
             return jsonify({"error": "用户不存在"}), 404
         rows = conn.execute(
-            "SELECT id, sender, receiver, content, image_url, is_read, created_at FROM messages "
-            "WHERE (sender=? AND receiver=?) OR (sender=? AND receiver=?) "
-            "ORDER BY id DESC LIMIT 200",
-            (me, username, username, me),
+            "SELECT m.id, m.sender, m.receiver, m.content, m.image_url, m.recalled, m.recalled_at, "
+            "m.is_read, m.created_at FROM messages m "
+            "WHERE ((m.sender=? AND m.receiver=?) OR (m.sender=? AND m.receiver=?)) "
+            "AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id=m.id AND d.username=?) "
+            "ORDER BY m.id DESC LIMIT 200",
+            (me, username, username, me, me),
         ).fetchall()
         rows = list(reversed(rows))
         viewer_admin = bool(request.current_user.get("is_admin"))
-        messages = [{
-            "id": r["id"],
-            "sender": r["sender"],
-            "receiver": r["receiver"],
-            "content": r["content"],
-            "image_url": (r["image_url"] if "image_url" in r.keys() else "") or "",
-            **_time_fields(r["created_at"], viewer_admin),
-        } for r in rows]
+        now_ts = time.time()
+        messages = []
+        for r in rows:
+            recalled = bool(r["recalled"]) if "recalled" in r.keys() else False
+            created_ts = _db_epoch(r["created_at"])
+            messages.append({
+                "id": r["id"],
+                "sender": r["sender"],
+                "receiver": r["receiver"],
+                "content": "" if recalled else (r["content"] or ""),
+                "image_url": "" if recalled else ((r["image_url"] if "image_url" in r.keys() else "") or ""),
+                "recalled": recalled,
+                "can_recall": bool(
+                    not recalled and r["sender"] == me and created_ts and (now_ts - created_ts) <= 120
+                ),
+                **_time_fields(r["created_at"], viewer_admin),
+            })
         conn.execute(
             "UPDATE messages SET is_read=1 WHERE sender=? AND receiver=?",
             (username, me),
@@ -2360,6 +2390,62 @@ def send_message(username):
             "image_url": image_url,
             "created_at": "刚刚",
         }), 201
+    finally:
+        conn.close()
+
+
+def _message_in_conversation(conn, mid, me, peer):
+    return conn.execute(
+        "SELECT id, sender, receiver, created_at, recalled FROM messages "
+        "WHERE id=? AND ((sender=? AND receiver=?) OR (sender=? AND receiver=?))",
+        (mid, me, peer, peer, me),
+    ).fetchone()
+
+
+@app.route("/api/messages/<username>/<int:mid>/recall", methods=["POST"])
+@login_required
+def recall_message(username, mid):
+    me = request.current_user["username"]
+    if username == me:
+        return jsonify({"error": "不能给自己发私信"}), 400
+    conn = get_db()
+    try:
+        row = _message_in_conversation(conn, mid, me, username)
+        if not row:
+            return jsonify({"error": "消息不存在"}), 404
+        if row["sender"] != me:
+            return jsonify({"error": "只能撤回自己的消息"}), 403
+        if row["recalled"]:
+            return jsonify({"error": "消息已经撤回"}), 400
+        if not _db_epoch(row["created_at"]) or (time.time() - _db_epoch(row["created_at"])) > 120:
+            return jsonify({"error": "超过 2 分钟，无法撤回"}), 400
+        conn.execute(
+            "UPDATE messages SET recalled=1, recalled_at=CURRENT_TIMESTAMP WHERE id=?",
+            (mid,),
+        )
+        conn.commit()
+        return jsonify({"ok": True})
+    finally:
+        conn.close()
+
+
+@app.route("/api/messages/<username>/<int:mid>/delete", methods=["POST"])
+@login_required
+def delete_message_for_me(username, mid):
+    me = request.current_user["username"]
+    if username == me:
+        return jsonify({"error": "不能给自己发私信"}), 400
+    conn = get_db()
+    try:
+        if not _message_in_conversation(conn, mid, me, username):
+            return jsonify({"error": "消息不存在"}), 404
+        conn.execute(
+            "INSERT INTO message_deletions (message_id, username) VALUES (?, ?) "
+            "ON CONFLICT (message_id, username) DO NOTHING",
+            (mid, me),
+        )
+        conn.commit()
+        return jsonify({"ok": True})
     finally:
         conn.close()
 
@@ -3110,6 +3196,8 @@ def _migrate():
                     receiver TEXT NOT NULL,
                     content TEXT NOT NULL,
                     image_url TEXT DEFAULT '',
+                    recalled INTEGER DEFAULT 0,
+                    recalled_at TIMESTAMP,
                     is_read INTEGER DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
@@ -3282,6 +3370,8 @@ def _migrate():
                     receiver TEXT NOT NULL,
                     content TEXT NOT NULL,
                     image_url TEXT DEFAULT '',
+                    recalled INTEGER DEFAULT 0,
+                    recalled_at TIMESTAMP,
                     is_read INTEGER DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
@@ -3464,7 +3554,7 @@ def _migrate():
             ("posts", ["tags", "likes", "coins", "image_url", "images"]),
             ("comments", ["likes", "parent_id", "reply_to", "pinned", "images"]),
             ("notifs", ["post_id"]),
-            ("messages", ["image_url"]),
+            ("messages", ["image_url", "recalled", "recalled_at"]),
             ("users", ["email", "is_admin", "token", "token_expires", "coins", "last_daily_coin",
                        "display_name", "bio", "avatar", "banner", "likes_public", "bookmarks_public",
                        "following_public", "followers_public", "real_name", "class_name",

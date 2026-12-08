@@ -96,8 +96,18 @@ CREATE TABLE messages (
     receiver    TEXT NOT NULL,
     content     TEXT NOT NULL,
     image_url   TEXT DEFAULT '',
+    recalled    INTEGER DEFAULT 0,
+    recalled_at TIMESTAMP,
     is_read     INTEGER DEFAULT 0,
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE message_deletions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id  INTEGER NOT NULL,
+    username    TEXT NOT NULL,
+    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (message_id, username)
 );
 
 CREATE TABLE comment_likes (

@@ -16,6 +16,8 @@ let triplePressState = null;
 let tripleToastTimer = null;
 let detailReturnScrollY = null;
 let commentMenuTarget = null;
+let messageMenuTarget = null;
+let messageMenuSuppressUntil = 0;
 let savedRichRange = null;
 let commentImages = [];
 let commentImageUploading = false;
@@ -3799,6 +3801,7 @@ function bindMessages() {
         if (e.target === this) closeMessages();
     });
     document.getElementById('messageSend').addEventListener('click', sendMessage);
+    bindMessageMenu();
     const msgImageBtn = document.getElementById('messageImageBtn');
     const msgImageInput = document.getElementById('messageImageInput');
     if (msgImageBtn && msgImageInput) {
@@ -3917,6 +3920,129 @@ async function openMessageThread(username) {
     }
 }
 
+function bindMessageRowActions(container) {
+    container.querySelectorAll('.msg-row[data-mid]').forEach(function (row) {
+        let timer = null;
+        let startX = 0;
+        let startY = 0;
+        const clear = function () {
+            if (timer) { clearTimeout(timer); timer = null; }
+        };
+        row.addEventListener('contextmenu', function (e) {
+            e.preventDefault();
+            openMessageMenu(row, e.clientX, e.clientY);
+        });
+        row.addEventListener('pointerdown', function (e) {
+            if (e.pointerType === 'mouse') return;
+            if (e.button !== undefined && e.button !== 0) return;
+            startX = e.clientX;
+            startY = e.clientY;
+            clear();
+            timer = setTimeout(function () {
+                timer = null;
+                messageMenuSuppressUntil = Date.now() + 850;
+                openMessageMenu(row, startX, startY);
+            }, 500);
+        });
+        row.addEventListener('pointerup', clear);
+        row.addEventListener('pointercancel', clear);
+        row.addEventListener('pointerleave', clear);
+        row.addEventListener('pointermove', function (e) {
+            if (!timer) return;
+            if (Math.abs(e.clientX - startX) > 10 || Math.abs(e.clientY - startY) > 10) clear();
+        });
+    });
+    container.addEventListener('click', function (e) {
+        if (Date.now() < messageMenuSuppressUntil) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
+}
+
+function closeMessageMenu() {
+    const menu = document.getElementById('messageMenu');
+    if (menu) menu.hidden = true;
+    messageMenuTarget = null;
+}
+
+function openMessageMenu(row, x, y) {
+    const menu = document.getElementById('messageMenu');
+    if (!menu || !row) return;
+    const mid = Number(row.getAttribute('data-mid'));
+    if (!mid) return;
+    const canRecall = row.getAttribute('data-can-recall') === '1';
+    const recall = menu.querySelector('[data-msg-action="recall"]');
+    const del = menu.querySelector('[data-msg-action="delete"]');
+    if (!recall || !del) return;
+    recall.hidden = !canRecall;
+    del.hidden = false;
+    messageMenuTarget = { mid: mid, peer: currentChatUser };
+    menu.hidden = false;
+    menu.style.visibility = 'hidden';
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    const left = Math.max(8, Math.min(x || 8, window.innerWidth - width - 8));
+    let top = (y || 8) + 5;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, (y || 8) - height - 5);
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    menu.style.visibility = '';
+}
+
+async function recallMessage(mid) {
+    if (!currentChatUser) return;
+    try {
+        const res = await Auth.post('/api/messages/' + encodeURIComponent(currentChatUser) + '/' + mid + '/recall', {});
+        if (!res.ok) {
+            const err = await res.json().catch(function () { return {}; });
+            throw new Error(err.error || T('messageRecallFailed'));
+        }
+        await openMessageThread(currentChatUser);
+    } catch (e) {
+        alert(T('messageRecallFailed') + ' ' + e.message);
+    }
+}
+
+async function deleteMessageForMe(mid) {
+    if (!currentChatUser) return;
+    try {
+        const res = await Auth.post('/api/messages/' + encodeURIComponent(currentChatUser) + '/' + mid + '/delete', {});
+        if (!res.ok) {
+            const err = await res.json().catch(function () { return {}; });
+            throw new Error(err.error || T('messageDeleteFailed'));
+        }
+        await openMessageThread(currentChatUser);
+    } catch (e) {
+        alert(T('messageDeleteFailed') + ' ' + e.message);
+    }
+}
+
+function bindMessageMenu() {
+    const menu = document.getElementById('messageMenu');
+    if (!menu) return;
+    menu.querySelectorAll('[data-msg-action]').forEach(function (btn) {
+        btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            if (!messageMenuTarget) return;
+            const mid = messageMenuTarget.mid;
+            const action = this.getAttribute('data-msg-action');
+            closeMessageMenu();
+            if (action === 'recall') recallMessage(mid);
+            if (action === 'delete') deleteMessageForMe(mid);
+        });
+    });
+    document.addEventListener('click', function (e) {
+        if (menu.hidden) return;
+        if (menu.contains(e.target)) return;
+        closeMessageMenu();
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closeMessageMenu();
+    });
+    window.addEventListener('scroll', closeMessageMenu, { passive: true, capture: true });
+}
+
 function renderThread(data) {
     const body = document.getElementById('messageBody');
     const msgs = data.messages || [];
@@ -3926,9 +4052,15 @@ function renderThread(data) {
     } else {
         html += '<div class="msg-thread">' + msgs.map(function (m) {
             const mine = Auth.user && m.sender === Auth.user.username;
+            if (m.recalled) {
+                return '<div class="msg-row ' + (mine ? 'me' : 'peer') + '" data-mid="' + m.id + '" data-sender="' + escapeHtml(m.sender) + '" data-can-recall="0" data-recalled="1">' +
+                    '<div class="msg-system">' + T(mine ? 'messageYouRecalled' : 'messagePeerRecalled') + '</div>' +
+                    '<div class="msg-time">' + formatTime(m) + '</div>' +
+                '</div>';
+            }
             const image = m.image_url ? '<button type="button" class="msg-image" data-src="' + escapeHtml(m.image_url) + '"><img src="' + escapeHtml(m.image_url) + '" alt=""></button>' : '';
             const text = m.content ? '<div class="msg-bubble">' + escapeHtml(m.content) + '</div>' : '';
-            return '<div class="msg-row ' + (mine ? 'me' : 'peer') + '">' +
+            return '<div class="msg-row ' + (mine ? 'me' : 'peer') + '" data-mid="' + m.id + '" data-sender="' + escapeHtml(m.sender) + '" data-can-recall="' + (m.can_recall ? '1' : '0') + '" data-recalled="0">' +
                 image + text +
                 '<div class="msg-time">' + formatTime(m) + '</div>' +
             '</div>';
@@ -3942,6 +4074,7 @@ function renderThread(data) {
             openImageViewer([this.getAttribute('data-src')], 0);
         });
     });
+    bindMessageRowActions(body);
     body.scrollTop = body.scrollHeight;
 }
 
