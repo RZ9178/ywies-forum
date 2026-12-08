@@ -3545,6 +3545,18 @@ def _migrate():
             except Exception as e:
                 print(f"[迁移] 帖子点赞/投币计数清零跳过：{e}")
 
+        # 消息删除记录表：老库不会通过 schema.sql 重建，必须在这里补建
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS message_deletions (
+                id %s,
+                message_id INTEGER NOT NULL,
+                username TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (message_id, username)
+            )
+        """ % ("SERIAL PRIMARY KEY" if is_pg else "INTEGER PRIMARY KEY AUTOINCREMENT"))
+        conn.commit()
+
         # 自动补列（兼容 SQLite 和 PostgreSQL）：老库缺哪列就补哪列
         text_cols = {"tags", "email", "token", "image_url", "images", "reply_to", "last_daily_coin",
                      "display_name", "bio", "avatar", "banner", "music_artist", "music_url",
