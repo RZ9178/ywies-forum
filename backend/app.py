@@ -581,6 +581,7 @@ def chat():
 
 
 SHANGHAI_TZ = timezone(timedelta(hours=8))
+_TRANSLATE_CACHE = {}
 _EN_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
@@ -996,6 +997,8 @@ def create_post():
     data = request.get_json(silent=True) or {}
     title = (data.get("title") or "").strip()
     content = (data.get("content") or "").strip()
+    raw_images_pre = data.get("images")
+    has_images = isinstance(raw_images_pre, list) and any(isinstance(x, str) and x.strip() for x in raw_images_pre)
     author = request.current_user["username"]
     board = _normalize_board(data.get("board") or "general")
     requested_kind = (data.get("kind") or "").strip()
@@ -1026,12 +1029,12 @@ def create_post():
             return jsonify({"error": "灌水帖标题最多 50 个字符"}), 400
         if len(content) > 2000:
             return jsonify({"error": "灌水帖正文最多 2000 个字符"}), 400
-    if kind not in ("poll", "music") and not content:
-        return jsonify({"error": "内容不能为空"}), 400
+    if kind not in ("poll", "music") and not content and not has_images:
+        return jsonify({"error": "没有图片时正文不能为空"}), 400
     if post_format == "rich":
         content = _render_rich(content)
-        if not _plain_from_html(content):
-            return jsonify({"error": "内容不能为空"}), 400
+        if not _plain_from_html(content) and not has_images:
+            return jsonify({"error": "没有图片时正文不能为空"}), 400
     if kind == "music":
         if not music_artist:
             return jsonify({"error": "请填写歌手"}), 400
@@ -1189,6 +1192,92 @@ def get_post(post_id):
     finally:
         conn.close()
 
+
+
+def _detect_post_language(text):
+    cjk = len(re.findall(r"[\u3400-\u9fff]", text or ""))
+    latin_words = len(re.findall(r"[A-Za-z]+", text or ""))
+    zh_score = cjk
+    en_score = latin_words * 2.2
+    if not zh_score and not en_score:
+        return "zh"
+    return "zh" if zh_score >= en_score else "en"
+
+
+def _translate_chunks(text, source, target):
+    text = (text or "").strip()
+    if not text:
+        return ""
+    langpair = ("zh-CN|en" if source == "zh" else "en|zh-CN")
+    pieces = []
+    # MyMemory 单次请求有长度限制，按 400 字左右切成段
+    while text:
+        if len(text) <= 180:
+            piece, text = text, ""
+        else:
+            cut = text.rfind("\n", 0, 180)
+            if cut < 60:
+                cut = max(text.rfind("。", 0, 180), text.rfind(". ", 0, 180))
+            if cut < 60:
+                cut = 180
+            piece, text = text[:cut], text[cut:]
+        piece = piece.strip()
+        if not piece:
+            continue
+        try:
+            resp = requests.get(
+                "https://api.mymemory.translated.net/get",
+                params={"q": piece, "langpair": langpair},
+                timeout=20,
+                headers={"User-Agent": "YWIES-Forum/1.0"},
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            translated = ((data.get("responseData") or {}).get("translatedText") or "").strip()
+            if not translated or "MYMEMORY WARNING" in translated.upper():
+                raise ValueError("translator returned no result")
+            pieces.append(html_lib.unescape(translated))
+        except Exception as e:
+            print(f"[翻译] 失败：{type(e).__name__}")
+            raise RuntimeError("translation failed")
+    return "\n\n".join(pieces)
+
+
+@app.route("/api/posts/<int:post_id>/translate", methods=["POST"])
+def translate_post(post_id):
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT title, content, format FROM posts WHERE id=?", (post_id,)).fetchone()
+        if not row:
+            return jsonify({"error": "帖子不存在"}), 404
+        title = row["title"] or ""
+        raw = row["content"] or ""
+        content = _plain_from_html(raw) if row["format"] == "rich" else raw
+        if not title and not content:
+            return jsonify({"error": "没有可翻译的内容"}), 400
+        sample = (title + "\n" + content + "\n" + content)[:8000]
+        source = _detect_post_language(sample)
+        target = "en" if source == "zh" else "zh"
+        cache_key = (post_id, source, target, len(content))
+        cached = _TRANSLATE_CACHE.get(cache_key)
+        if cached:
+            return jsonify(cached)
+        try:
+            translated_title = _translate_chunks(title, source, target)
+            translated_content = _translate_chunks(content, source, target) if content else ""
+        except RuntimeError:
+            return jsonify({"error": "翻译服务暂时不可用，请稍后再试"}), 502
+        result = {
+            "source_lang": source,
+            "target_lang": target,
+            "title": translated_title,
+            "content": translated_content,
+            "provider": "MyMemory",
+        }
+        _TRANSLATE_CACHE[cache_key] = result
+        return jsonify(result)
+    finally:
+        conn.close()
 
 
 @app.route("/api/users/<username>", methods=["GET"])
@@ -1889,6 +1978,7 @@ def list_comments(post_id):
             item.update(_time_fields(item["created_at"], viewer_admin))
             item["author_avatar"] = r["author_avatar"] or ""
             item["pinned"] = bool(r["pinned"]) if "pinned" in r.keys() else False
+            item["images"] = _parse_images(r["images"]) if "images" in r.keys() else []
             item["parent_id"] = item.get("parent_id") or 0
             item["reply_to"] = item.get("reply_to") or ""
             item["liked"] = r["id"] in liked_ids
@@ -1906,8 +1996,25 @@ def create_comment(post_id):
     data = request.get_json(silent=True) or {}
     content = (data.get("content") or "").strip()
     author = request.current_user["username"]
-    if not content:
-        return jsonify({"error": "内容不能为空"}), 400
+    comment_images = []
+    raw_comment_images = data.get("images")
+    if isinstance(raw_comment_images, list):
+        for url in raw_comment_images:
+            if not isinstance(url, str):
+                continue
+            url = url.strip()
+            if not url:
+                continue
+            if not (url.startswith("https://") or url.startswith("http://")):
+                return jsonify({"error": "图片地址不合法"}), 400
+            if len(url) > 2048:
+                return jsonify({"error": "图片地址太长"}), 400
+            if url not in comment_images:
+                comment_images.append(url)
+    if len(comment_images) > 3:
+        return jsonify({"error": "评论最多 3 张图片"}), 400
+    if not content and not comment_images:
+        return jsonify({"error": "评论内容或图片不能为空"}), 400
     try:
         parent_id = int(data.get("parent_id") or 0)
     except (TypeError, ValueError):
@@ -1945,8 +2052,8 @@ def create_comment(post_id):
                 parent_id = parent["id"]
 
         conn.execute(
-            "INSERT INTO comments (post_id, author, content, parent_id, reply_to) VALUES (?, ?, ?, ?, ?)",
-            (post_id, author, content, parent_id, reply_to),
+            "INSERT INTO comments (post_id, author, content, parent_id, reply_to, images) VALUES (?, ?, ?, ?, ?, ?)",
+            (post_id, author, content, parent_id, reply_to, json.dumps(comment_images)),
         )
         new_id = conn.max_id("comments")
 
@@ -1955,7 +2062,7 @@ def create_comment(post_id):
         if parent_id and reply_to and reply_to != author:
             conn.execute(
                 "INSERT INTO notifs (username, title, text, post_id) VALUES (?, ?, ?, ?)",
-                (reply_to, "有人回复了你的评论", f"{author}：{content[:40]}", post_id),
+                (reply_to, "有人回复了你的评论", f"{author}：{content[:40] if content else '[图片]'}", post_id),
             )
             notified.add(reply_to)
         # 再通知帖子作者；自己评论自己的帖子不发，和回复通知重复时不发
@@ -1980,6 +2087,7 @@ def create_comment(post_id):
             "content": content, "likes": 0, "created_at": "刚刚",
             "author_avatar": request.current_user.get("avatar") or "",
             "pinned": False,
+            "images": comment_images,
             "parent_id": parent_id, "reply_to": reply_to,
         }), 201
     finally:
@@ -2119,7 +2227,8 @@ def list_notifs():
     conn = get_db()
     try:
         rows = conn.execute(
-            "SELECT id, title, text, post_id, is_read, created_at FROM notifs WHERE username=? ORDER BY id DESC",
+            "SELECT id, title, text, post_id, is_read, created_at FROM notifs "
+            "WHERE username=? AND title<>'你收到一条私信' ORDER BY id DESC",
             (request.current_user["username"],),
         ).fetchall()
         notifs = [{
@@ -2155,7 +2264,7 @@ def message_inbox():
     conn = get_db()
     try:
         rows = conn.execute(
-            "SELECT id, sender, receiver, content, is_read, created_at FROM messages "
+            "SELECT id, sender, receiver, content, image_url, is_read, created_at FROM messages "
             "WHERE sender=? OR receiver=? ORDER BY id DESC LIMIT 500",
             (me, me),
         ).fetchall()
@@ -2168,7 +2277,7 @@ def message_inbox():
         if peer not in conversations:
             conversations[peer] = {
                 "peer": peer,
-                "last": r["content"],
+                "last": r["content"] or ("[图片]" if (r["image_url"] or "") else ""),
                 **_time_fields(r["created_at"], viewer_admin, key="time"),
                 "unread": 0,
             }
@@ -2190,7 +2299,7 @@ def message_thread(username):
         if not peer:
             return jsonify({"error": "用户不存在"}), 404
         rows = conn.execute(
-            "SELECT id, sender, receiver, content, is_read, created_at FROM messages "
+            "SELECT id, sender, receiver, content, image_url, is_read, created_at FROM messages "
             "WHERE (sender=? AND receiver=?) OR (sender=? AND receiver=?) "
             "ORDER BY id DESC LIMIT 200",
             (me, username, username, me),
@@ -2202,6 +2311,7 @@ def message_thread(username):
             "sender": r["sender"],
             "receiver": r["receiver"],
             "content": r["content"],
+            "image_url": (r["image_url"] if "image_url" in r.keys() else "") or "",
             **_time_fields(r["created_at"], viewer_admin),
         } for r in rows]
         conn.execute(
@@ -2222,8 +2332,13 @@ def send_message(username):
         return jsonify({"error": "不能给自己发私信"}), 400
     data = request.get_json(silent=True) or {}
     content = (data.get("content") or "").strip()
-    if not content:
-        return jsonify({"error": "内容不能为空"}), 400
+    image_url = (data.get("image") or "").strip()
+    if image_url and not (image_url.startswith("https://") or image_url.startswith("http://")):
+        return jsonify({"error": "图片地址不合法"}), 400
+    if image_url and len(image_url) > 2048:
+        return jsonify({"error": "图片地址太长"}), 400
+    if not content and not image_url:
+        return jsonify({"error": "内容或图片不能为空"}), 400
     if len(content) > 1000:
         return jsonify({"error": "私信最多 1000 字"}), 400
     conn = get_db()
@@ -2232,20 +2347,17 @@ def send_message(username):
         if not peer:
             return jsonify({"error": "用户不存在"}), 404
         conn.execute(
-            "INSERT INTO messages (sender, receiver, content) VALUES (?, ?, ?)",
-            (me, username, content),
+            "INSERT INTO messages (sender, receiver, content, image_url) VALUES (?, ?, ?, ?)",
+            (me, username, content, image_url),
         )
         new_id = conn.max_id("messages")
-        conn.execute(
-            "INSERT INTO notifs (username, title, text) VALUES (?, ?, ?)",
-            (username, "你收到一条私信", f"{me}：{content[:40]}"),
-        )
         conn.commit()
         return jsonify({
             "id": new_id,
             "sender": me,
             "receiver": username,
             "content": content,
+            "image_url": image_url,
             "created_at": "刚刚",
         }), 201
     finally:
@@ -2976,6 +3088,7 @@ def _migrate():
                     parent_id INTEGER DEFAULT 0,
                     reply_to TEXT DEFAULT '',
                     pinned INTEGER DEFAULT 0,
+                    images TEXT DEFAULT '',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
             """)
@@ -2996,6 +3109,7 @@ def _migrate():
                     sender TEXT NOT NULL,
                     receiver TEXT NOT NULL,
                     content TEXT NOT NULL,
+                    image_url TEXT DEFAULT '',
                     is_read INTEGER DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
@@ -3167,6 +3281,7 @@ def _migrate():
                     sender TEXT NOT NULL,
                     receiver TEXT NOT NULL,
                     content TEXT NOT NULL,
+                    image_url TEXT DEFAULT '',
                     is_read INTEGER DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
@@ -3343,12 +3458,13 @@ def _migrate():
         # 自动补列（兼容 SQLite 和 PostgreSQL）：老库缺哪列就补哪列
         text_cols = {"tags", "email", "token", "image_url", "images", "reply_to", "last_daily_coin",
                      "display_name", "bio", "avatar", "banner", "music_artist", "music_url",
-                     "real_name", "class_name", "identity_key", "identity_status"}
+                     "real_name", "class_name", "identity_key", "identity_status", "images", "image_url"}
         col_sets = {}
         for table, cols in [
             ("posts", ["tags", "likes", "coins", "image_url", "images"]),
-            ("comments", ["likes", "parent_id", "reply_to", "pinned"]),
+            ("comments", ["likes", "parent_id", "reply_to", "pinned", "images"]),
             ("notifs", ["post_id"]),
+            ("messages", ["image_url"]),
             ("users", ["email", "is_admin", "token", "token_expires", "coins", "last_daily_coin",
                        "display_name", "bio", "avatar", "banner", "likes_public", "bookmarks_public",
                        "following_public", "followers_public", "real_name", "class_name",

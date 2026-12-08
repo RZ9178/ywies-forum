@@ -75,6 +75,7 @@ CREATE TABLE comments (
     parent_id   INTEGER DEFAULT 0,
     reply_to    TEXT DEFAULT '',
     pinned      INTEGER DEFAULT 0,
+    images      TEXT DEFAULT '',
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
 );
@@ -94,6 +95,7 @@ CREATE TABLE messages (
     sender      TEXT NOT NULL,
     receiver    TEXT NOT NULL,
     content     TEXT NOT NULL,
+    image_url   TEXT DEFAULT '',
     is_read     INTEGER DEFAULT 0,
     created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

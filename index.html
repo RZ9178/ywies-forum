@@ -6,7 +6,7 @@
     <title>YWIES 论坛</title>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/misans@5.0.0/lib/Normal/MiSansVF.min.css" crossorigin="anonymous">
-    <link rel="stylesheet" href="style.css?v=20261201f">
+    <link rel="stylesheet" href="style.css?v=20261208a">
 </head>
 <body>
 
@@ -266,6 +266,8 @@
             </div>
             <div class="modal-body message-body" id="messageBody"></div>
             <div class="message-compose" id="messageCompose" hidden>
+                <button type="button" class="message-image-btn" id="messageImageBtn" title="发送图片" aria-label="发送图片"><svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg></button>
+                <input type="file" id="messageImageInput" accept="image/*" hidden>
                 <input type="text" id="messageInput" maxlength="1000" placeholder="输入私信..." data-i18n-placeholder="msgPlaceholder">
                 <button class="btn-post" id="messageSend" data-i18n="send">发送</button>
             </div>
@@ -363,7 +365,6 @@
                             <button type="button" data-rich="undo" title="撤销" aria-label="撤销"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-1"/></svg></button>
                             <button type="button" data-rich="redo" title="重做" aria-label="重做"><svg class="rich-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h1"/></svg></button>
                         </div>
-                        </div>
                         <div class="rich-color-pop" id="richColorPop" hidden>
                             <div class="rich-color-title">文字颜色</div>
                             <div class="rich-color-grid">
@@ -458,10 +459,16 @@
                         </div>
                     </div>
                     <h2 class="detail-title" id="detailTitle"></h2>
+                    <button type="button" class="detail-translate-btn" id="detailTranslateBtn" data-i18n="translatePost">翻译</button>
                     <div class="detail-board" id="detailBoard" hidden></div>
                     <div class="detail-music" id="detailMusic" hidden></div>
                     <div class="detail-tags" id="detailTags" hidden></div>
                     <div class="detail-content" id="detailContent"></div>
+                    <div class="detail-translation" id="detailTranslation" hidden>
+                        <div class="detail-translation-meta" id="detailTranslationMeta"></div>
+                        <h3 class="detail-translation-title" id="detailTranslationTitle" hidden></h3>
+                        <div class="detail-translation-text" id="detailTranslationText"></div>
+                    </div>
                     <div class="detail-poll" id="detailPoll" hidden></div>
                     <div class="detail-time" id="detailTime"></div>
                 </div>
@@ -485,8 +492,11 @@
 
             <div class="detail-footer">
                 <div class="mention-box" id="mentionBox" hidden></div>
+                <div class="comment-image-preview" id="commentImagePreview" hidden></div>
                 <div class="footer-input">
                     <input type="text" id="commentAuthor" readonly title="以当前登录账号评论" data-i18n-title="commentAsTitle" style="width:90px;margin-right:6px;">
+                    <button type="button" class="footer-image-btn" id="commentImageBtn" title="添加图片" aria-label="添加图片"><svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg></button>
+                    <input type="file" id="commentImageInput" accept="image/*" multiple hidden>
                     <input type="text" id="commentInput" placeholder="说点什么..." data-i18n-placeholder="commentPlaceholder">
                 </div>
                 <button class="footer-btn" id="footerLike" title="点赞（长按三连）" data-i18n-title="like"><span class="like-icon-wrap"><svg class="icon icon-heart" aria-hidden="true"><use href="#i-like"></use></svg><svg class="triple-ring" id="likeRing" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"></circle></svg></span> <span id="footerLikeCount">0</span></button>
@@ -543,6 +553,11 @@
         <a class="image-viewer-download" id="imageViewerDownload" data-i18n="downloadImage">下载图片</a>
     </div>
 
+    <!-- 回到顶部 -->
+    <button type="button" class="backtop-float-btn" id="backTopBtn" hidden title="回到顶部" aria-label="回到顶部" data-i18n-title="backTop" data-i18n-aria="backTop">
+        <span class="backtop-triangle" aria-hidden="true"></span>
+    </button>
+
     <!-- 站内刷新（不调用浏览器刷新） -->
     <button type="button" class="refresh-float-btn" id="refreshBtn" title="刷新帖子" aria-label="刷新帖子" data-i18n-title="refreshTitle" data-i18n-aria="refreshTitle">
         <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
@@ -569,9 +584,9 @@
         </div>
     </div>
 
-    <script src="js/auth.js?v=20261201f"></script>
-    <script src="js/i18n.js?v=20261201f"></script>
-    <script src="js/chat.js?v=20261201f"></script>
-    <script src="js/script.js?v=20261201f"></script>
+    <script src="js/auth.js?v=20261208a"></script>
+    <script src="js/i18n.js?v=20261208a"></script>
+    <script src="js/chat.js?v=20261208a"></script>
+    <script src="js/script.js?v=20261208a"></script>
 </body>
 </html>

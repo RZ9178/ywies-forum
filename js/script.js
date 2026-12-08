@@ -17,6 +17,10 @@ let tripleToastTimer = null;
 let detailReturnScrollY = null;
 let commentMenuTarget = null;
 let savedRichRange = null;
+let commentImages = [];
+let commentImageUploading = false;
+let postTranslation = null;
+let translationLoading = false;
 let scrollRestoreTarget = null;
 let scrollRestoreDeadline = 0;
 let currentTag = '';
@@ -113,16 +117,29 @@ window.addEventListener('DOMContentLoaded', function () {
     });
     const refreshBtn = document.getElementById('refreshBtn');
     if (refreshBtn) refreshBtn.addEventListener('click', refreshSite);
+    const backTopBtn = document.getElementById('backTopBtn');
+    if (backTopBtn) backTopBtn.addEventListener('click', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    window.addEventListener('scroll', updateBackTopVisibility, { passive: true });
+    updateBackTopVisibility();
     window.addEventListener('resize', function () { scheduleMasonry(); scheduleProfileMasonry(); });
     window.addEventListener('load', scheduleMasonry);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleMasonry);
     document.addEventListener('i18n:change', function () {
+        const notifModal = document.getElementById('notifModal');
+        if (notifModal && !notifModal.hidden) renderNotifs();
         render();
         renderTagPicker();
         fetchConfig();
         if (currentPost) renderDetail();
     });
 });
+
+function updateBackTopVisibility() {
+    const btn = document.getElementById('backTopBtn');
+    if (!btn) return;
+    const profile = document.getElementById('profilePage');
+    btn.hidden = !!(profile && !profile.hidden) || window.scrollY < 600;
+}
 
 async function refreshSite() {
     const btn = document.getElementById('refreshBtn');
@@ -498,6 +515,7 @@ function renderList(list) {
 
     list.forEach(function (p) {
         const isRead = read.indexOf(p.id) !== -1;
+        const isOwn = !!(Auth.user && Auth.user.username === p.author);
         const postImages = getPostImages(p);
         const cover = postImages[0] || '';
         const tags = getPostTags(p);
@@ -534,7 +552,7 @@ function renderList(list) {
         card.tabIndex = 0;
         card.setAttribute('role', 'link');
         if (cover) {
-            card.className = 'post-card ' + kindClass + (isRead ? 'is-read' : 'is-unread');
+            card.className = 'post-card ' + kindClass + (isOwn ? 'is-own ' : '') + (isRead ? 'is-read' : 'is-unread');
             card.innerHTML =
                 '<div class="card-cover">' +
                     '<img src="' + escapeHtml(cover) + '" alt="" decoding="async">' +
@@ -546,7 +564,7 @@ function renderList(list) {
                     metaHtml +
                 '</div>';
         } else {
-            card.className = 'post-card no-cover ' + kindClass + (isRead ? 'is-read' : 'is-unread');
+            card.className = 'post-card no-cover ' + kindClass + (isOwn ? 'is-own ' : '') + (isRead ? 'is-read' : 'is-unread');
             card.innerHTML =
                 '<div class="card-body">' +
                     boardHtml +
@@ -627,7 +645,7 @@ function layoutMasonry() {
     if (!width) return;
     grid.classList.add('masonry');
     const vw = window.innerWidth;
-    const cols = vw <= 760 ? 2 : (vw <= 1300 ? 4 : 5);
+    const cols = vw <= 760 ? 2 : 3;
     const gap = cols === 2 ? 10 : 14;
     const colWidth = (width - gap * (cols - 1)) / cols;
     const heights = new Array(cols).fill(0);
@@ -698,6 +716,33 @@ function bindBell() {
         if (e.target === this) this.hidden = true;
     });
 }
+function localizeNotif(n) {
+    const title = n.title || '';
+    const text = n.text || '';
+    if (!window.I18n || I18n.lang !== 'en') return { title: title, text: text };
+    const titles = {
+        '有人赞了你的帖子': 'Someone liked your post',
+        '有人给你的帖子投了币': 'Someone sent coins to your post',
+        '有人回复了你的评论': 'Someone replied to your comment',
+        '有人评论了你的帖子': 'Someone commented on your post',
+        '有人提到了你': 'Someone mentioned you'
+    };
+    let m;
+    let enText = text;
+    if ((m = text.match(/^(.+) 赞了《(.*)》$/))) {
+        enText = m[1] + ' liked “' + m[2] + '”';
+    } else if ((m = text.match(/^(.+) 给《(.*)》投了 (\d+) 币$/))) {
+        enText = m[1] + ' sent ' + m[3] + ' coin(s) to “' + m[2] + '”';
+    } else if ((m = text.match(/^(.+) 评论了《(.*)》$/))) {
+        enText = m[1] + ' commented on “' + m[2] + '”';
+    } else if ((m = text.match(/^(.+) 在《(.*)》的评论中提到了你$/))) {
+        enText = m[1] + ' mentioned you in a comment on “' + m[2] + '”';
+    } else if ((m = text.match(/^(.+)：(.+)$/))) {
+        enText = m[1] + ': ' + m[2];
+    }
+    return { title: titles[title] || title, text: enText };
+}
+
 async function renderNotifs() {
     const list = document.getElementById('notifList');
     if (!Auth.isLoggedIn()) {
@@ -722,11 +767,12 @@ async function renderNotifs() {
     list.innerHTML = notifs.map(function (n) {
         // 已读的通知整体淡化，和未读区分开
         const postId = Number(n.post_id) || 0;
+        const localized = localizeNotif(n);
         return '<div class="notif-item' + (postId ? ' clickable' : '') + '"' +
                (postId ? ' data-post-id="' + postId + '" role="button" tabindex="0"' : '') +
                (n.is_read ? ' style="opacity:0.55;"' : '') + '>' +
-               '<div class="notif-title">' + escapeHtml(n.title) + '</div>' +
-               '<div class="notif-text">' + escapeHtml(n.text) + '</div>' +
+               '<div class="notif-title">' + escapeHtml(localized.title) + '</div>' +
+               '<div class="notif-text">' + escapeHtml(localized.text) + '</div>' +
                '<div class="notif-time">' + escapeHtml(formatTime(n)) + '</div>' +
                (postId ? '<span class="notif-go">›</span>' : '') + '</div>';
     }).join('');
@@ -1594,8 +1640,8 @@ async function submitPost() {
     const content = isNote ? richEditor.innerHTML.trim() : document.getElementById('postContent').value.trim();
     const plainContent = isNote ? richPlainText(richEditor) : content;
     if (!title) { alert(T('enterTitle')); return; }
-    if (isNote && !plainContent) { alert(T('enterContent')); return; }
-    if (!isPoll && !isNote && !isMusic && !content) { alert(T('enterContent')); return; }
+    const hasPostImages = uploadedImages.length > 0;
+    if (!isPoll && !isMusic && !plainContent && !hasPostImages) { alert(T('enterContent')); return; }
     if (publishBoard === 'general') {
         if (Array.from(title).length > 50) { alert(T('generalTitleOver')); return; }
         if (Array.from(content).length > 2000) { alert(T('generalContentOver')); return; }
@@ -1753,26 +1799,9 @@ async function performTriple() {
     if (!currentPost || !Auth.isLoggedIn()) return;
     const post = currentPost;
     const own = !!(Auth.user && post.author === Auth.user.username);
-    const needLike = !post.liked;
     const needBookmark = !post.bookmarked;
     const needCoin = !own && !post.coined;
     const jobs = [];
-    if (needLike) {
-        jobs.push(Auth.post(API + '/' + post.id + '/like', { on: true }).then(async function (res) {
-            if (!res.ok) {
-                const err = await res.json().catch(function () { return {}; });
-                throw new Error(err.error || T('likeFailed'));
-            }
-            const data = await res.json();
-            post.likes = data.likes;
-            post.liked = (typeof data.liked === 'boolean') ? data.liked : true;
-            const inList = allPosts.find(function (x) { return x.id === post.id; });
-            if (inList) { inList.likes = post.likes; inList.liked = post.liked; }
-            const liked = getLiked();
-            if (liked.indexOf(post.id) === -1) liked.push(post.id);
-            localStorage.setItem(K_LIKED, JSON.stringify(liked));
-        }));
-    }
     if (needBookmark) {
         jobs.push(Auth.post(API + '/' + post.id + '/bookmark', { on: true }).then(async function (res) {
             if (!res.ok) {
@@ -1842,9 +1871,51 @@ async function performTriple() {
     }
 }
 
+async function togglePostTranslation() {
+    if (!currentPost) return;
+    const btn = document.getElementById('detailTranslateBtn');
+    const box = document.getElementById('detailTranslation');
+    const content = document.getElementById('detailContent');
+    if (!btn || !box || !content) return;
+    if (postTranslation) {
+        const showingTranslation = !box.hidden;
+        box.hidden = showingTranslation;
+        content.hidden = !showingTranslation;
+        btn.textContent = showingTranslation ? T('translatePost') : T('showOriginal');
+        return;
+    }
+    if (translationLoading) return;
+    translationLoading = true;
+    btn.disabled = true;
+    btn.textContent = T('translating');
+    try {
+        const res = await Auth.post(API + '/' + currentPost.id + '/translate', {});
+        const data = await res.json().catch(function () { return {}; });
+        if (!res.ok) throw new Error(data.error || T('translationFailed'));
+        postTranslation = data;
+        const title = document.getElementById('detailTranslationTitle');
+        const text = document.getElementById('detailTranslationText');
+        const meta = document.getElementById('detailTranslationMeta');
+        title.textContent = data.title || '';
+        title.hidden = !data.title;
+        text.textContent = data.content || '';
+        meta.textContent = data.target_lang === 'en' ? T('translatedToEnglish') : T('translatedToChinese');
+        box.hidden = false;
+        content.hidden = true;
+        btn.textContent = T('showOriginal');
+    } catch (e) {
+        alert(e.message || T('translationFailed'));
+        btn.textContent = T('translatePost');
+    } finally {
+        translationLoading = false;
+        btn.disabled = false;
+    }
+}
+
 // ---------- 详情弹窗 ----------
 function bindDetailModal() {
     document.getElementById('detailClose').addEventListener('click', closeDetail);
+    document.getElementById('detailTranslateBtn').addEventListener('click', togglePostTranslation);
     document.querySelector('.detail-author').addEventListener('click', function () {
         if (currentPost && currentPost.author) {
             const author = currentPost.author;
@@ -1970,6 +2041,15 @@ function bindDetailModal() {
     });
     document.getElementById('replyCancel').addEventListener('click', resetReplyTarget);
     const commentInput = document.getElementById('commentInput');
+    const commentImageBtn = document.getElementById('commentImageBtn');
+    const commentImageInput = document.getElementById('commentImageInput');
+    if (commentImageBtn && commentImageInput) {
+        commentImageBtn.addEventListener('click', function () { commentImageInput.click(); });
+        commentImageInput.addEventListener('change', function () {
+            handleCommentImageFiles(this.files);
+            this.value = '';
+        });
+    }
     commentInput.addEventListener('input', scheduleMentionSearch);
     commentInput.addEventListener('blur', function () {
         setTimeout(hideMentionBox, 150);
@@ -2181,6 +2261,8 @@ function reorderHotCards() {
 
 function closeDetail() {
     closeCommentMenu();
+    commentImages = [];
+    renderCommentImagePreview();
     const returnScrollY = detailReturnScrollY;
     detailReturnScrollY = null;
     cancelTriplePress();
@@ -2212,6 +2294,13 @@ function renderDetail() {
     const p = currentPost;
     resetReplyTarget();
     expandedReplyThreads = {};
+    postTranslation = null;
+    translationLoading = false;
+    const translationBox = document.getElementById('detailTranslation');
+    if (translationBox) translationBox.hidden = true;
+    const translationBtn = document.getElementById('detailTranslateBtn');
+    if (translationBtn) { translationBtn.disabled = false; translationBtn.textContent = T('translatePost'); }
+    document.getElementById('detailContent').hidden = false;
     detailImages = getPostImages(p);
     detailImageIndex = 0;
     renderDetailImages();
@@ -2388,6 +2477,10 @@ function commentHtml(c, opts) {
     const isReply = !!opts.isReply;
     const isAuthor = c.author === postAuthor;
     const liked = c.liked !== undefined ? !!c.liked : (getCommentLiked().indexOf(c.id) !== -1);
+    const images = Array.isArray(c.images) ? c.images : [];
+    const imagesHtml = images.length ? '<div class="comment-images">' + images.map(function (url, i) {
+        return '<button type="button" class="comment-image" data-cid="' + c.id + '" data-index="' + i + '"><img src="' + escapeHtml(url) + '" alt=""></button>';
+    }).join('') + '</div>' : '';
     return '<div class="comment-item' + (isReply ? ' comment-reply' : '') + '" data-cid="' + c.id + '">' +
         '<div class="comment-head">' +
             avatarMarkup(c.author_avatar, c.author, 'comment-avatar' + (isReply ? ' small' : ''), c.author) +
@@ -2399,7 +2492,8 @@ function commentHtml(c, opts) {
             '<button type="button" class="comment-more" data-cid="' + c.id + '" title="' + T('more') + '" aria-label="' + T('more') + '" aria-haspopup="true">' +
                 '<svg class="icon icon-more" aria-hidden="true"><use href="#i-more"></use></svg></button>' +
         '</div>' +
-        '<div class="comment-text">' + linkify(c.content) + '</div>' +
+        (c.content ? '<div class="comment-text">' + linkify(c.content) + '</div>' : '') +
+        imagesHtml +
         '<div class="comment-actions">' +
             '<button type="button" class="comment-action comment-like' + (liked ? ' active' : '') + '" data-cid="' + c.id + '" title="' + T('like') + '">' +
                 '<svg class="icon icon-heart" aria-hidden="true"><use href="#i-like"></use></svg><span>' + (c.likes || 0) + '</span>' +
@@ -2585,6 +2679,15 @@ function bindCommentActions() {
             }
         });
     });
+    list.querySelectorAll('.comment-image').forEach(function (btn) {
+        btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            const cid = Number(this.getAttribute('data-cid'));
+            const c = allComments.find(function (x) { return x.id === cid; });
+            if (!c || !c.images || !c.images.length) return;
+            openImageViewer(c.images, Number(this.getAttribute('data-index')) || 0);
+        });
+    });
     list.querySelectorAll('.comment-more').forEach(function (btn) {
         btn.addEventListener('click', function (e) {
             e.stopPropagation();
@@ -2768,6 +2871,45 @@ function handleMentionKeydown(e) {
     return false;
 }
 
+function renderCommentImagePreview() {
+    const box = document.getElementById('commentImagePreview');
+    if (!box) return;
+    box.hidden = !commentImages.length;
+    box.innerHTML = commentImages.map(function (url, i) {
+        return '<span class="comment-preview-item"><img src="' + escapeHtml(url) + '" alt="">' +
+            '<button type="button" data-remove="' + i + '" aria-label="移除图片">×</button></span>';
+    }).join('');
+    box.querySelectorAll('[data-remove]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            commentImages.splice(Number(this.getAttribute('data-remove')), 1);
+            renderCommentImagePreview();
+        });
+    });
+}
+
+async function handleCommentImageFiles(fileList) {
+    if (commentImageUploading) return;
+    if (!Auth.isLoggedIn()) { alert(T('loginToComment')); return; }
+    const files = Array.prototype.slice.call(fileList || []);
+    const room = 3 - commentImages.length;
+    if (room <= 0) { alert(T('commentImageLimit')); return; }
+    commentImageUploading = true;
+    try {
+        for (const file of files.slice(0, room)) {
+            if (!file.type || file.type.indexOf('image/') !== 0) continue;
+            if (file.size > MAX_IMAGE_BYTES) { alert(T('imageTooLarge')); continue; }
+            const prepared = await prepareImageBlob(file);
+            const url = await uploadImageBlob(prepared, file.name);
+            commentImages.push(url);
+            renderCommentImagePreview();
+        }
+    } catch (e) {
+        alert(T('uploadFailed', { error: e.message }));
+    } finally {
+        commentImageUploading = false;
+    }
+}
+
 async function submitComment() {
     if (!identityCanCreateContent()) {
         alert(T('identityCannotPost'));
@@ -2781,10 +2923,11 @@ async function submitComment() {
     }
     const input = document.getElementById('commentInput');
     const text = input.value.trim();
-    if (!text || !currentPost) return;
+    if ((!text && !commentImages.length) || !currentPost) return;
+    if (commentImageUploading) { alert(T('uploadPending')); return; }
     hideMentionBox();
     commentSubmitting = true;
-    const payload = { content: text };
+    const payload = { content: text, images: commentImages.slice() };
     let rootToExpand = 0;
     if (replyTarget) {
         payload.parent_id = replyTarget.id;
@@ -2798,6 +2941,8 @@ async function submitComment() {
             throw new Error(err.error || T('commentFailed'));
         }
         input.value = '';
+        commentImages = [];
+        renderCommentImagePreview();
         resetReplyTarget();
         if (rootToExpand) expandedReplyThreads[rootToExpand] = true;
         await reloadComments();
@@ -2946,6 +3091,7 @@ async function openProfile(username) {
     profileSavedCache = { likes: null, bookmarks: null };
     page.hidden = false;
     page.scrollTop = 0;
+    if (typeof updateBackTopVisibility === 'function') updateBackTopVisibility();
     document.body.style.overflow = 'hidden';
     document.getElementById('profileName').textContent = T('profileLoading');
     document.getElementById('profileStats').innerHTML = '';
@@ -2977,6 +3123,7 @@ function closeProfile() {
     closeConnections();
     page.hidden = true;
     document.body.style.overflow = '';
+    if (typeof updateBackTopVisibility === 'function') updateBackTopVisibility();
     currentProfileData = null;
     currentProfileUsername = '';
     document.title = T('pageTitle');
@@ -3185,7 +3332,7 @@ function renderProfileWorks(posts, emptyKey, showAuthor) {
         '</div>';
         const excerpt = (p.content || '').replace(/\s+/g, ' ').trim().slice(0, 120);
         const card = document.createElement('article');
-        card.className = 'post-card profile-work-card' + kindClass;
+        card.className = 'post-card profile-work-card' + kindClass + ((Auth.user && Auth.user.username === p.author) ? ' is-own' : '');
         card.setAttribute('data-id', p.id);
         card.tabIndex = 0;
         card.setAttribute('role', 'link');
@@ -3244,7 +3391,7 @@ function layoutProfileMasonry() {
     if (!width) return;
     grid.classList.add('masonry');
     const vw = window.innerWidth;
-    const cols = vw <= 760 ? 2 : (vw <= 1300 ? 4 : 5);
+    const cols = vw <= 760 ? 2 : 3;
     const gap = cols === 2 ? 10 : 14;
     const colWidth = (width - gap * (cols - 1)) / cols;
     const heights = new Array(cols).fill(0);
@@ -3563,6 +3710,15 @@ function bindMessages() {
         if (e.target === this) closeMessages();
     });
     document.getElementById('messageSend').addEventListener('click', sendMessage);
+    const msgImageBtn = document.getElementById('messageImageBtn');
+    const msgImageInput = document.getElementById('messageImageInput');
+    if (msgImageBtn && msgImageInput) {
+        msgImageBtn.addEventListener('click', function () { msgImageInput.click(); });
+        msgImageInput.addEventListener('change', function () {
+            handleMessageImage(this.files && this.files[0]);
+            this.value = '';
+        });
+    }
     document.getElementById('messageInput').addEventListener('keydown', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); sendMessage(); }
     });
@@ -3681,8 +3837,10 @@ function renderThread(data) {
     } else {
         html += '<div class="msg-thread">' + msgs.map(function (m) {
             const mine = Auth.user && m.sender === Auth.user.username;
+            const image = m.image_url ? '<button type="button" class="msg-image" data-src="' + escapeHtml(m.image_url) + '"><img src="' + escapeHtml(m.image_url) + '" alt=""></button>' : '';
+            const text = m.content ? '<div class="msg-bubble">' + escapeHtml(m.content) + '</div>' : '';
             return '<div class="msg-row ' + (mine ? 'me' : 'peer') + '">' +
-                '<div class="msg-bubble">' + escapeHtml(m.content) + '</div>' +
+                image + text +
                 '<div class="msg-time">' + formatTime(m) + '</div>' +
             '</div>';
         }).join('') + '</div>';
@@ -3690,7 +3848,34 @@ function renderThread(data) {
     body.innerHTML = html;
     const back = document.getElementById('msgBack');
     if (back) back.addEventListener('click', openMessageInbox);
+    body.querySelectorAll('.msg-image').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            openImageViewer([this.getAttribute('data-src')], 0);
+        });
+    });
     body.scrollTop = body.scrollHeight;
+}
+
+async function handleMessageImage(file) {
+    if (!file || !currentChatUser) return;
+    if (!file.type || file.type.indexOf('image/') !== 0) return;
+    if (file.size > MAX_IMAGE_BYTES) { alert(T('imageTooLarge', { name: file.name })); return; }
+    const btn = document.getElementById('messageImageBtn');
+    if (btn) btn.disabled = true;
+    try {
+        const prepared = await prepareImageBlob(file);
+        const url = await uploadImageBlob(prepared, file.name);
+        const res = await Auth.post('/api/messages/' + encodeURIComponent(currentChatUser), { image: url });
+        if (!res.ok) {
+            const err = await res.json().catch(function () { return {}; });
+            throw new Error(err.error || T('sendFailed'));
+        }
+        await openMessageThread(currentChatUser);
+    } catch (e) {
+        alert(T('sendFailed') + ' ' + e.message);
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 
 async function sendMessage() {
@@ -3747,7 +3932,7 @@ function bindImageViewer() {
         downloadViewerImage();
     });
     viewer.addEventListener('click', function (e) {
-        if (e.target === viewer || e.target.id === 'imageViewerImg') closeImageViewer();
+        if (e.target === viewer) closeImageViewer();
     });
     document.addEventListener('keydown', function (e) {
         if (viewer.hidden) return;
@@ -3755,6 +3940,16 @@ function bindImageViewer() {
         else if (e.key === 'ArrowLeft') { e.preventDefault(); viewerStep(-1); }
         else if (e.key === 'ArrowRight') { e.preventDefault(); viewerStep(1); }
     });
+    let touchStartX = null;
+    viewer.addEventListener('touchstart', function (e) {
+        if (e.touches.length === 1) touchStartX = e.touches[0].clientX;
+    }, { passive: true });
+    viewer.addEventListener('touchend', function (e) {
+        if (touchStartX === null || !e.changedTouches.length) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        touchStartX = null;
+        if (Math.abs(dx) > 50) viewerStep(dx > 0 ? -1 : 1);
+    }, { passive: true });
 }
 
 function openImageViewer(images, index) {
