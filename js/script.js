@@ -1731,9 +1731,11 @@ function bindTripleLike() {
     let startTime = 0;
     let startX = 0;
     let startY = 0;
+    let ringStarted = false;
 
     function reset() {
         holding = false;
+        ringStarted = false;
         if (raf) { cancelAnimationFrame(raf); raf = null; }
         if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
         ring.classList.remove('active');
@@ -1765,6 +1767,7 @@ function bindTripleLike() {
     function beginRing() {
         if (!holding) return;
         holdTimer = null;
+        ringStarted = true;
         startTime = performance.now();
         if (circle) circle.style.strokeDashoffset = String(CIRC);
         ring.classList.add('active');
@@ -1783,14 +1786,29 @@ function bindTripleLike() {
     }
 
     btn.addEventListener('pointerdown', start);
-    btn.addEventListener('pointerup', function () { if (holding) cancel(); });
-    btn.addEventListener('pointercancel', cancel);
-    btn.addEventListener('pointerleave', function () { if (holding) cancel(); });
+    btn.addEventListener('pointerup', function () {
+        if (!holding) return;
+        // 圈已经开始但还没完成：这次松开不能触发普通点赞
+        if (ringStarted) tripleSuppressClickUntil = Date.now() + 700;
+        cancel();
+    });
+    btn.addEventListener('pointercancel', function () {
+        if (holding && ringStarted) tripleSuppressClickUntil = Date.now() + 700;
+        cancel();
+    });
+    btn.addEventListener('pointerleave', function () {
+        if (!holding) return;
+        if (ringStarted) tripleSuppressClickUntil = Date.now() + 700;
+        cancel();
+    });
     btn.addEventListener('pointermove', function (e) {
         if (!holding) return;
         const dx = (e.clientX || 0) - startX;
         const dy = (e.clientY || 0) - startY;
-        if (Math.sqrt(dx * dx + dy * dy) > 18) cancel();
+        if (Math.sqrt(dx * dx + dy * dy) > 18) {
+            if (ringStarted) tripleSuppressClickUntil = Date.now() + 700;
+            cancel();
+        }
     });
     btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 }
@@ -1799,9 +1817,26 @@ async function performTriple() {
     if (!currentPost || !Auth.isLoggedIn()) return;
     const post = currentPost;
     const own = !!(Auth.user && post.author === Auth.user.username);
+    const needLike = !post.liked;
     const needBookmark = !post.bookmarked;
     const needCoin = !own && !post.coined;
     const jobs = [];
+    if (needLike) {
+        jobs.push(Auth.post(API + '/' + post.id + '/like', { on: true }).then(async function (res) {
+            if (!res.ok) {
+                const err = await res.json().catch(function () { return {}; });
+                throw new Error(err.error || T('likeFailed'));
+            }
+            const data = await res.json();
+            post.likes = data.likes;
+            post.liked = (typeof data.liked === 'boolean') ? data.liked : true;
+            const inList = allPosts.find(function (x) { return x.id === post.id; });
+            if (inList) { inList.likes = post.likes; inList.liked = post.liked; }
+            const liked = getLiked();
+            if (liked.indexOf(post.id) === -1) liked.push(post.id);
+            localStorage.setItem(K_LIKED, JSON.stringify(liked));
+        }));
+    }
     if (needBookmark) {
         jobs.push(Auth.post(API + '/' + post.id + '/bookmark', { on: true }).then(async function (res) {
             if (!res.ok) {
